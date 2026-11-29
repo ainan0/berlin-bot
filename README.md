@@ -1,70 +1,102 @@
-# berlin-bot
 
-Streamlit app that maps OpenStreetMap places in Berlin and answers questions about them with an LLM chat assistant.
+# Berlin's Club Scene Over Time
+
+A Streamlit application for exploring the historical
+development of Berlin's nightclub scene since 2013
+using OpenStreetMap (OSM) data.
+
+## Live Demo
+
+[Open the Streamlit app](https://berlin-bot-group4.streamlit.app)
+
+## Features
+
+- Historical comparison of Berlin's nightclub scene
+- Interactive map of newly mapped and no longer mapped clubs
+- Visualization of long-term trends
+- Spatial analysis by district and postal code (PLZ)
+- Downloadable data tables
+- AI chatbot powered by OpenRouter
 
 ## Setup
 
-### Dependencies
+### Install dependencies
 
-Install the dependencies (needs [uv](https://docs.astral.sh/uv/)):
+This project uses [uv](https://docs.astral.sh/uv/)
+for dependency management.
 
 ```bash
 uv sync
 ```
 
-The chat assistant uses OpenRouter. Copy `.env.example` to `.env` and set your key there:
+### Configure the chatbot
+
+Copy `.env.example` to `.env`:
 
 ```bash
 cp .env.example .env
 ```
 
-### Download the OSM data
+Add your OpenRouter API key to the `.env` file:
 
-The app never calls the Overpass API itself. Download the data once.
+```env
+OPENROUTER_API_KEY=your_api_key_here
+```
+
+Never commit your API key to GitHub.
+
+### Download OSM data (optional)
+
+The datasets are included in the repository.
+To download or update the OSM data, run:
 
 ```bash
 uv run download-osm
 ```
 
-### Run the app
+The application does not call the Overpass API at runtime.
+
+### Run the application
 
 ```bash
 uv run berlin-bot
 ```
 
-Then open <http://localhost:8501>. Streamlit options are passed on, for example `uv run berlin-bot --server.port 8502`. After a change in the code, stop the app and start it again.
+Open http://localhost:8501 in your browser.
 
-## Project Layout
+## Project Structure
 
 ```text
 berlin-bot/
-├── datasets/              PLZ and Bezirk polygons, residents, downloaded OSM csv files
+├── datasets/              Historical OSM data and geographical data
 ├── src/berlin_bot/
-│   ├── config.py          data sources, menu options, LLM providers
-│   ├── download_osm.py    OSM download (Task 1)
-│   ├── app.py             entry point of the Streamlit app
+│   ├── config.py          Application configuration
+│   ├── download_osm.py     OSM data download
+│   ├── app.py             Streamlit entry point
 │   └── core/
-│       ├── methods.py     loading, spatial join, indicators, data quality, map, app (Tasks 2-4)
-│       └── chat.py        chat assistant: prompt, context, LLM call
-├── .env.example           names of the API keys
-└── pyproject.toml         dependencies and the scripts download-osm and berlin-bot
+│       ├── methods.py     Data analysis and visualization
+│       └── chat.py        AI chatbot integration
+├── .env.example           API key template
+├── pyproject.toml         Project configuration
+├── uv.lock                Dependency lockfile
+└── README.md
 ```
 
-## Data Quality
+## Technologies
 
-| Source            | Objects | Without name | Without subcat    | Near-dups | Outside | Postcode = join | Empty PLZ |
-|-------------------|---------|--------------|-------------------|-----------|---------|-----------------|-----------|
-| Restaurants       | 4750    | 0.4 %        | 20.3 % (cuisine)  | 10        | 2       | 86.2 %          | 1         |
-| Cafes             | 2617    | 1.2 %        | 63.6 % (cuisine)  | 8         | 0       | 85.3 %          | 5         |
-| Fast food         | 2872    | 2.0 %        | 22.1 % (cuisine)  | 8         | 0       | 82.2 %          | 2         |
-| Pharmacies        | 673     | 0.4 %        | 97.9 % (brand)    | 2         | 0       | 84.0 %          | 7         |
-| Supermarkets      | 1380    | 0.3 %        | 17.8 % (brand)    | 2         | 0       | 84.9 %          | 2         |
-| Playgrounds       | 5560    | 92.6 %       | 20.7 % (access)   | 0         | 8       | 93.2 %          | 0         |
-| Charging stations | 1802    | 85.3 %       | 18.8 % (operator) | 9         | 0       | 91.7 %          | 11        |
+Python, Streamlit, pandas, GeoPandas, OSMnx,
+Folium, OpenRouter and uv.
 
-"Postcode = join" is the share of points where the postcode written in OSM matches the PLZ that the spatial join found.
+## Data and Limitations
 
-Each point can have two PLZ values:
+The application uses historical OpenStreetMap data.
+Changes in mapped nightclubs do not necessarily
+represent actual club openings or closures.
 
-- addr:postcode is a tag that a volunteer typed into OSM as part of the address, for example 10623. Many points don't have it.
-- PLZ from the join is what assign_area found by checking which PLZ polygon the point's coordinates lie in.
+© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+(ODbL).
+
+## Project Context
+
+Developed as part of the OpenStreetMap
+Geovisualization Berlin problem set.
