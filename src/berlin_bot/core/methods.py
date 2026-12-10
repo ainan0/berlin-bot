@@ -14,30 +14,9 @@ from streamlit_folium import st_folium
 from berlin_bot.config import pdict as CFG  # only for CRS and thresholds
 from berlin_bot.core import HelperTools as ht
 from berlin_bot.core import chat
+from berlin_bot.geo_analysis.application.place_repository import PlaceRepository
 from berlin_bot.geo_analysis.domain.comparison import change_by_area, compare_points
-from berlin_bot.geo_analysis.domain.filters import category_options, filter_category
-
-
-# =============================================================================
-# 1) Loading
-# =============================================================================
-@st.cache_data
-def load_areas(file: str, key: str) -> gpd.GeoDataFrame:
-    """Polygons (PLZ or Bezirk) from WKT csv -> GeoDataFrame (one row per area, EPSG:4326)"""
-    df = pd.read_csv("datasets/" + file, sep=";")
-    geometry = gpd.GeoSeries.from_wkt(df["geometry"], crs=CFG["crs_geo"])
-    gdf = gpd.GeoDataFrame(df[[key]], geometry=geometry)
-    # An area split over several rows becomes one (Multi)Polygon
-    return gdf.dissolve(by=key, as_index=False)
-
-
-@st.cache_data
-def load_osm_points(file: str) -> gpd.GeoDataFrame:
-    """OSM csv (written by download_osm.py) -> GeoDataFrame of Points (EPSG:4326)"""
-    df = pd.read_csv("datasets/" + file, sep=";", dtype={"addr:postcode": str})
-    df = df.dropna(subset=["lat", "lon"]).reset_index(drop=True)
-    geometry = gpd.points_from_xy(df["lon"], df["lat"], crs=CFG["crs_geo"])
-    return gpd.GeoDataFrame(df, geometry=geometry)
+from berlin_bot.geo_analysis.domain.place_snapshot import PlaceSnapshot
 
 
 @ht.timer
@@ -49,19 +28,6 @@ def preprop_resid(dfr):
 
 # =============================================================================
 # 2) Spatial join and category filter
-# =============================================================================
-def assign_area(
-    gdf_points: gpd.GeoDataFrame, gdf_areas: gpd.GeoDataFrame, key: str
-) -> gpd.GeoDataFrame:
-    """Spatial join: adds column <key> (PLZ / Bezirk) to every point. NaN = outside of all areas.
-    Points exactly on a border can match twice -> only the first match is kept."""
-    joined = gpd.sjoin(gdf_points, gdf_areas[[key, "geometry"]], how="left", predicate="within")
-    joined = joined[~joined.index.duplicated(keep="first")]
-    return joined.drop(columns="index_right")
-
-
-# =============================================================================
-# 3) Indicators
 # =============================================================================
 def residents_by_area(
     df_res: pd.DataFrame, gdf_plz: gpd.GeoDataFrame, gdf_dis: gpd.GeoDataFrame, key: str
@@ -341,21 +307,23 @@ def make_net_change_map(gdf_change: gpd.GeoDataFrame, key: str, year: int) -> fo
 # =============================================================================
 # 6) Streamlit app
 # =============================================================================
+# The leading underscore keeps the repository out of the cache key
 @st.cache_data(show_spinner="Loading data and assigning areas ...")
-def prepare_source(label, pdict, year: int | None = None):
-    """Loads one OSM source, assigns PLZ and Bezirk (spatial join) and runs the quality check.
-    With a year: the objects on 1 January of that year, from the history file of the source."""
-    cfg = pdict["sources"][label]
-    plz = load_areas(pdict["file_plz"], "PLZ")
-    dis = load_areas(pdict["file_dis"], "Bezirk")
-    if year is None:
-        pts = load_osm_points(cfg["file"])
-    else:
-        pts = load_osm_points(cfg["history"]["file"])
-        pts = pts[pts["year"] == year].reset_index(drop=True)
-    pts = assign_area(pts, plz, "PLZ")
-    pts = assign_area(pts, dis, "Bezirk")
-    return pts, plz, dis, quality_report(pts, plz, cfg["subcat"])
+def prepare_source(
+    _repository: PlaceRepository, label: str, pdict: dict, year: int | None = None
+) -> tuple[PlaceSnapshot, gpd.GeoDataFrame, gpd.GeoDataFrame, pd.DataFrame]:
+    """Loads the places of one place type and the areas, and runs the quality check.
+    With a year: the places on 1 January of that year."""
+    snapshot = _repository.snapshot(pdict["sources"][label], year)
+    plz = _repository.areas("PLZ")
+    dis = _repository.areas("Bezirk")
+    quality = quality_report(snapshot.places, plz, snapshot.place_type.category_tag)
+    return snapshot, plz, dis, quality
+
+
+@st.cache_data
+def _counts_per_year(_repository: PlaceRepository, label: str, pdict: dict) -> pd.Series:
+    return _repository.counts_per_year(pdict["sources"][label])
 
 
 def _download_date(pdict, label):
@@ -526,7 +494,9 @@ def _show_map(m: folium.Map, key: str) -> None:
 
 
 @ht.timer
-def make_streamlit_app(pdict: dict, df_residents: pd.DataFrame) -> None:
+def make_streamlit_app(
+    pdict: dict, df_residents: pd.DataFrame, repository: PlaceRepository
+) -> None:
     """Makes Streamlit App: OSM data of Berlin.
 
     By default the app opens in the focused view for the Part B use case (Berlin nightclubs over
@@ -548,9 +518,9 @@ def make_streamlit_app(pdict: dict, df_residents: pd.DataFrame) -> None:
     st.sidebar.divider()
 
     if explore:
-        _explore_view(pdict, df_residents)
+        _explore_view(pdict, df_residents, repository)
     else:
-        _focus_view(pdict, df_residents)
+        _focus_view(pdict, df_residents, repository)
 
 
 def _trend_chart(trend_df: pd.DataFrame, year: int) -> alt.Chart:
@@ -584,18 +554,17 @@ def _trend_chart(trend_df: pd.DataFrame, year: int) -> alt.Chart:
 
 
 # ---- Focused view: nightclubs over time (Part B) -------------------------------
-def _focus_view(pdict: dict, df_residents: pd.DataFrame) -> None:
+def _focus_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceRepository) -> None:
     """Answers one question: how has the number of clubs changed, and where?"""
     src = pdict["focus_source"]
-    cfg = pdict["sources"][src]
-    if not os.path.exists("datasets/" + cfg["history"]["file"]):
+    place_type = pdict["sources"][src]
+    if not os.path.exists(f"datasets/{place_type.history_file}"):
         st.error(f'History of {src} not found. Run:  uv run download-osm "{src}"')
         return
 
     # Counts per year from the history file. The snapshot of 1 January of this year is almost
     # the same as today, so it is not offered as a starting year.
-    history = load_osm_points(cfg["history"]["file"])
-    per_year = history.groupby("year").size()
+    per_year = _counts_per_year(repository, src, pdict)
     this_year = datetime.date.today().year
     years = [int(y) for y in per_year.index if int(y) < this_year]
 
@@ -618,8 +587,9 @@ def _focus_view(pdict: dict, df_residents: pd.DataFrame) -> None:
         "Tip: switch on *Explore all data sources* above for the other places and menus."
     )
 
-    pts_then, plz, dis, _ = prepare_source(src, pdict, year)
-    pts_now, _, _, quality = prepare_source(src, pdict)
+    snapshot_then, plz, dis, _ = prepare_source(repository, src, pdict, year)
+    snapshot_now, _, _, quality = prepare_source(repository, src, pdict)
+    pts_then, pts_now = snapshot_then.places, snapshot_now.places
     groups = compare_points(pts_then, pts_now)
     key = pdict["areas"][area_label]
     areas = plz if key == "PLZ" else dis
@@ -764,22 +734,20 @@ def _focus_view(pdict: dict, df_residents: pd.DataFrame) -> None:
 
 
 # ---- Full dashboard: all sources and menus (Part A) ---------------------------
-def _explore_view(pdict: dict, df_residents: pd.DataFrame) -> None:
+def _explore_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceRepository) -> None:
     """The Part A dashboard with plain-language labels"""
     # ---- Menu 1: data source ------------------------------------------------
     src = st.sidebar.selectbox("Places", list(pdict["sources"].keys()))
-    cfg = pdict["sources"][src]
-    if not os.path.exists("datasets/" + cfg["file"]):
-        st.error(
-            "File datasets/" + cfg["file"] + ' not found. Run:  uv run download-osm "' + src + '"'
-        )
+    place_type = pdict["sources"][src]
+    if not os.path.exists(f"datasets/{place_type.file}"):
+        st.error(f'File datasets/{place_type.file} not found. Run:  uv run download-osm "{src}"')
         return
 
     # ---- Year and comparison (only sources with history) --------------------
     year: int | None = None
     compare = False
-    if "history" in cfg:
-        history_years = sorted(load_osm_points(cfg["history"]["file"])["year"].unique())
+    if place_type.has_history:
+        history_years = _counts_per_year(repository, src, pdict).index
         chosen = st.sidebar.select_slider(
             "Year (state on 1 January)",
             [*[int(y) for y in history_years], "Today"],
@@ -791,12 +759,12 @@ def _explore_view(pdict: dict, df_residents: pd.DataFrame) -> None:
             compare = st.sidebar.checkbox(
                 "Compare with today", help="Shows which places are gone, new or still there"
             )
-    pts, plz, dis, quality = prepare_source(src, pdict, year)
+    snapshot, plz, dis, quality = prepare_source(repository, src, pdict, year)
     src_shown = src if year is None else f"{src} on 1 January {year}"
 
     # ---- Menu 2: category filter (depends on menu 1) ------------------------
-    subcat = cfg["subcat"]
-    options = ["All"] + category_options(pts, subcat, pdict["top_n_category"])
+    subcat = place_type.category_tag
+    options = ["All"] + snapshot.category_options(pdict["top_n_category"])
     # The key makes the menu reset to "All" when the data source changes
     cat = st.sidebar.selectbox(f"Filter by {subcat}", options, key="cat_" + src)
 
@@ -824,7 +792,7 @@ def _explore_view(pdict: dict, df_residents: pd.DataFrame) -> None:
 
     key = pdict["areas"][area_label]
     areas = plz if key == "PLZ" else dis
-    pts_f = filter_category(pts, subcat, cat)
+    pts_f = snapshot.filter_by_category(cat).places
     _hero(
         "OpenStreetMap · Berlin",
         src_shown,
@@ -851,7 +819,7 @@ def _explore_view(pdict: dict, df_residents: pd.DataFrame) -> None:
 
     # ---- Map ----------------------------------------------------------------
     if compare:
-        pts_now = filter_category(prepare_source(src, pdict)[0], subcat, cat)
+        pts_now = prepare_source(repository, src, pdict)[0].filter_by_category(cat).places
         groups = compare_points(pts_f, pts_now)
         _legend(
             [
