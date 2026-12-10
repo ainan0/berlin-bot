@@ -14,3 +14,5 @@ __pycache__/
 # Overpass responses cached by osmnx
 cache/
 
+# Organisation
+UML_TDD_and_DDD.pdf

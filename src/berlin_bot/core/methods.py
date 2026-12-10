@@ -14,6 +14,8 @@ from streamlit_folium import st_folium
 from berlin_bot.config import pdict as CFG  # only for CRS and thresholds
 from berlin_bot.core import HelperTools as ht
 from berlin_bot.core import chat
+from berlin_bot.geo_analysis.domain.comparison import change_by_area, compare_points
+from berlin_bot.geo_analysis.domain.filters import category_options, filter_category
 
 
 # =============================================================================
@@ -56,33 +58,6 @@ def assign_area(
     joined = gpd.sjoin(gdf_points, gdf_areas[[key, "geometry"]], how="left", predicate="within")
     joined = joined[~joined.index.duplicated(keep="first")]
     return joined.drop(columns="index_right")
-
-
-def _split_values(series):
-    """'italian;pizza' -> ['italian', 'pizza'] (empty list if missing)"""
-    return (
-        series.fillna("")
-        .astype(str)
-        .str.split(";")
-        .apply(lambda v: [x.strip() for x in v if x.strip()])
-    )
-
-
-def category_options(gdf: gpd.GeoDataFrame, col: str, n: int = 10) -> list[str]:
-    """The n most frequent values of a (multi-valued) attribute, for the dependent menu"""
-    if col not in gdf.columns:
-        return []
-    values = _split_values(gdf[col]).explode().dropna()
-    return values.value_counts().head(n).index.tolist()
-
-
-def filter_category(gdf: gpd.GeoDataFrame, col: str, category: str) -> gpd.GeoDataFrame:
-    """Keeps objects that have <category> among their values
-    (cuisine=italian;pizza counts for both)"""
-    if category == "All":
-        return gdf
-    has_category = _split_values(gdf[col]).apply(lambda values: category in values)
-    return gdf[has_category]
 
 
 # =============================================================================
@@ -310,22 +285,6 @@ def make_map(
 CHANGE_COLORS: dict[str, str] = CFG["change_colors"]
 
 
-def compare_points(
-    pts_then: gpd.GeoDataFrame, pts_now: gpd.GeoDataFrame
-) -> dict[str, gpd.GeoDataFrame]:
-    """Splits objects into gone (only then), new (only now) and still there (both), by OSM id.
-    An object that a mapper deleted and drew again gets a new id and counts as gone and new."""
-    ids_then = set(zip(pts_then["osm_type"], pts_then["osm_id"], strict=True))
-    ids_now = set(zip(pts_now["osm_type"], pts_now["osm_id"], strict=True))
-    in_now = [i in ids_now for i in zip(pts_then["osm_type"], pts_then["osm_id"], strict=True)]
-    in_then = [i in ids_then for i in zip(pts_now["osm_type"], pts_now["osm_id"], strict=True)]
-    return {
-        "gone": pts_then[[not x for x in in_now]],
-        "new": pts_now[[not x for x in in_then]],
-        "still there": pts_now[in_then],
-    }
-
-
 def make_change_map(groups: dict[str, gpd.GeoDataFrame]) -> folium.Map:
     """One coloured circle per object: gone, new or still there"""
     m = _base_map([52.51, 13.40], 11)
@@ -346,22 +305,6 @@ def make_change_map(groups: dict[str, gpd.GeoDataFrame]) -> folium.Map:
                 tooltip=label,
             ).add_to(m)
     return m
-
-
-def change_by_area(
-    groups: dict[str, gpd.GeoDataFrame], gdf_areas: gpd.GeoDataFrame, key: str
-) -> gpd.GeoDataFrame:
-    """One row per area with the number of objects then, now, gone, new and the net change"""
-    out = gdf_areas[[key, "geometry"]].copy()
-    for status in ["gone", "new", "still there"]:
-        keys = groups[status][key].dropna().astype(gdf_areas[key].dtype)
-        counts = keys.value_counts().rename(status)
-        out = out.merge(counts, left_on=key, right_index=True, how="left")
-        out[status] = out[status].fillna(0).astype(int)
-    out["then"] = out["gone"] + out["still there"]
-    out["now"] = out["new"] + out["still there"]
-    out["net"] = out["now"] - out["then"]
-    return out
 
 
 def make_net_change_map(gdf_change: gpd.GeoDataFrame, key: str, year: int) -> folium.Map:
