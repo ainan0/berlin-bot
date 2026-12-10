@@ -16,3 +16,7 @@ cache/
 
 # Organisation
 UML_TDD_and_DDD.pdf
+
+# draw.io temporary and backup files
+.$*.dtmp
+.$*.bkp
