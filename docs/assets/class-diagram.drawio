@@ -37,7 +37,7 @@
         <mxCell id="e_snapshot_type" edge="1" parent="1" source="PlaceSnapshot" style="endArrow=open;endFill=0;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;" target="PlaceType" value="1">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e_snapshot_place" edge="1" parent="1" source="PlaceSnapshot" style="endArrow=open;endFill=0;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;" target="Place" value="0..*">
+        <mxCell id="e_snapshot_place" edge="1" parent="1" source="PlaceSnapshot" style="endArrow=open;endFill=0;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;exitX=0.9;exitY=1;exitDx=0;exitDy=0;entryX=0.085;entryY=0;entryDx=0;entryDy=0;" target="Place" value="«creates»">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e_change_snapshot" edge="1" parent="1" source="PlaceChange" style="endArrow=open;endFill=0;html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;dashed=1;" target="PlaceSnapshot" value="compares 2">
