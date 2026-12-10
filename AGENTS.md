@@ -26,6 +26,10 @@ We follow domain-driven design, roughly.
 - Dependency inversion: when the application needs I/O, it defines an interface (a Protocol) for it. Infrastructure implements that interface, and the composition root passes the implementation in. Tests pass a fake.
 - Use the terms from the glossary in class and function names.
 
+Note:
+
+The current structure does not match cleanly yet. Refactoring and making it match will be part of the next task. Nevertheless, new code should follow these restraints.
+
 ## Separation of concerns
 
 - One concern per module, class and function. A function computes, or loads, or renders, never all three.

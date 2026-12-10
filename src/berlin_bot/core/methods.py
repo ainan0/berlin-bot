@@ -15,7 +15,7 @@ from berlin_bot.config import pdict as CFG  # only for CRS and thresholds
 from berlin_bot.core import HelperTools as ht
 from berlin_bot.core import chat
 from berlin_bot.geo_analysis.application.place_repository import PlaceRepository
-from berlin_bot.geo_analysis.domain.comparison import change_by_area, compare_points
+from berlin_bot.geo_analysis.domain.place_change import PlaceChange
 from berlin_bot.geo_analysis.domain.place_snapshot import PlaceSnapshot
 
 
@@ -251,12 +251,12 @@ def make_map(
 CHANGE_COLORS: dict[str, str] = CFG["change_colors"]
 
 
-def make_change_map(groups: dict[str, gpd.GeoDataFrame]) -> folium.Map:
-    """One coloured circle per object: gone, new or still there"""
+def make_change_map(change: PlaceChange) -> folium.Map:
+    """One coloured circle per place: gone, new or still there"""
     m = _base_map([52.51, 13.40], 11)
     # Grey first, so that the coloured circles lie on top
-    for status in ["still there", "gone", "new"]:
-        gdf = groups[status]
+    layers = [("still there", change.still_there), ("gone", change.gone), ("new", change.new)]
+    for status, gdf in layers:
         color = CHANGE_COLORS[status]
         radius = 5 if status == "still there" else 7
         for lat, lon, name in zip(gdf.geometry.y, gdf.geometry.x, gdf["name"], strict=True):
@@ -589,13 +589,13 @@ def _focus_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceReposi
 
     snapshot_then, plz, dis, _ = prepare_source(repository, src, pdict, year)
     snapshot_now, _, _, quality = prepare_source(repository, src, pdict)
-    pts_then, pts_now = snapshot_then.places, snapshot_now.places
-    groups = compare_points(pts_then, pts_now)
+    pts_now = snapshot_now.places
+    place_change = PlaceChange.between(snapshot_then, snapshot_now)
     key = pdict["areas"][area_label]
     areas = plz if key == "PLZ" else dis
-    change = change_by_area(groups, areas, key)
-    n_then, n_now = len(pts_then), len(pts_now)
-    n_gone, n_new = len(groups["gone"]), len(groups["new"])
+    change = place_change.by_area(areas, key)
+    n_then, n_now = snapshot_then.count, snapshot_now.count
+    n_gone, n_new = len(place_change.gone), len(place_change.new)
 
     _hero(
         "OpenStreetMap · Berlin nightlife",
@@ -637,10 +637,10 @@ def _focus_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceReposi
             [
                 (CHANGE_COLORS["gone"], f"Gone since {year} · {n_gone}"),
                 (CHANGE_COLORS["new"], f"New since {year} · {n_new}"),
-                (CHANGE_COLORS["still there"], f"Still there · {len(groups['still there'])}"),
+                (CHANGE_COLORS["still there"], f"Still there · {len(place_change.still_there)}"),
             ]
         )
-        _show_map(make_change_map(groups), key="focus_map")
+        _show_map(make_change_map(place_change), key="focus_map")
 
     # ---- Trend: clubs per year --------------------------------------------------
     with tab_trend:
@@ -694,9 +694,12 @@ def _focus_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceReposi
     # ---- Data: names, download, quality ---------------------------------------------
     with tab_data:
         col_gone, col_new = st.columns(2)
-        for column, status in [(col_gone, "gone"), (col_new, "new")]:
-            names = groups[status][["name", key]].dropna(subset=["name"]).sort_values("name")
-            column.markdown(f"**{status.capitalize()} since {year}** ({len(groups[status])})")
+        for column, status, places in [
+            (col_gone, "gone", place_change.gone),
+            (col_new, "new", place_change.new),
+        ]:
+            names = places[["name", key]].dropna(subset=["name"]).sort_values("name")
+            column.markdown(f"**{status.capitalize()} since {year}** ({len(places)})")
             column.dataframe(names, hide_index=True, use_container_width=True, height=280)
         st.download_button(
             "Download table per area (CSV)",
@@ -819,15 +822,19 @@ def _explore_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceRepo
 
     # ---- Map ----------------------------------------------------------------
     if compare:
-        pts_now = prepare_source(repository, src, pdict)[0].filter_by_category(cat).places
-        groups = compare_points(pts_f, pts_now)
+        snapshot_now = prepare_source(repository, src, pdict)[0].filter_by_category(cat)
+        place_change = PlaceChange.between(snapshot.filter_by_category(cat), snapshot_now)
         _legend(
             [
-                (CHANGE_COLORS[status], f"{status.capitalize()} since {year} · {len(gdf)}")
-                for status, gdf in groups.items()
+                (CHANGE_COLORS[status], f"{status.capitalize()} since {year} · {len(places)}")
+                for status, places in [
+                    ("gone", place_change.gone),
+                    ("new", place_change.new),
+                    ("still there", place_change.still_there),
+                ]
             ]
         )
-        m = make_change_map(groups)
+        m = make_change_map(place_change)
     else:
         m = make_map(
             pts_f, agg, mtype, key=key, colors=colors, caption=pdict["indicator_labels"][ind]
