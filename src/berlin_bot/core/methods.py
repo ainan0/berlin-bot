@@ -251,25 +251,41 @@ def make_map(
 CHANGE_COLORS: dict[str, str] = CFG["change_colors"]
 
 
+def _add_place_circles(
+    m: folium.Map, places: gpd.GeoDataFrame, color: str, radius: int, status: str | None = None
+) -> None:
+    """One coloured circle per place; the tooltip shows the name and, if given, the status"""
+    for lat, lon, name in zip(places.geometry.y, places.geometry.x, places["name"], strict=True):
+        if status is None:
+            label = None if pd.isna(name) else str(name)
+        else:
+            label = status if pd.isna(name) else f"{name} ({status})"
+        folium.CircleMarker(
+            [lat, lon],
+            radius=radius,
+            color=color,
+            weight=2,
+            fill=True,
+            fill_opacity=0.75,
+            tooltip=label,
+        ).add_to(m)
+
+
+def make_place_map(places: gpd.GeoDataFrame) -> folium.Map:
+    """One circle per place, all in the same colour"""
+    m = _base_map([52.51, 13.40], 11)
+    _add_place_circles(m, places, CFG["place_color"], radius=6)
+    return m
+
+
 def make_change_map(change: PlaceChange) -> folium.Map:
     """One coloured circle per place: gone, new or still there"""
     m = _base_map([52.51, 13.40], 11)
     # Grey first, so that the coloured circles lie on top
     layers = [("still there", change.still_there), ("gone", change.gone), ("new", change.new)]
-    for status, gdf in layers:
-        color = CHANGE_COLORS[status]
+    for status, places in layers:
         radius = 5 if status == "still there" else 7
-        for lat, lon, name in zip(gdf.geometry.y, gdf.geometry.x, gdf["name"], strict=True):
-            label = status if pd.isna(name) else f"{name} ({status})"
-            folium.CircleMarker(
-                [lat, lon],
-                radius=radius,
-                color=color,
-                weight=2,
-                fill=True,
-                fill_opacity=0.75,
-                tooltip=label,
-            ).add_to(m)
+        _add_place_circles(m, places, CHANGE_COLORS[status], radius, status)
     return m
 
 
@@ -555,28 +571,27 @@ def _trend_chart(trend_df: pd.DataFrame, year: int) -> alt.Chart:
 
 # ---- Focused view: nightclubs over time (Part B) -------------------------------
 def _focus_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceRepository) -> None:
-    """Answers one question: how has the number of clubs changed, and where?"""
+    """Shows the clubs of one year, or how they changed between a year and today"""
     src = pdict["focus_source"]
     place_type = pdict["sources"][src]
     if not os.path.exists(f"datasets/{place_type.history_file}"):
         st.error(f'History of {src} not found. Run:  uv run download-osm "{src}"')
         return
 
-    # Counts per year from the history file. The snapshot of 1 January of this year is almost
-    # the same as today, so it is not offered as a starting year.
+    # The snapshot of 1 January of this year is almost the same as today, so it is not offered
     per_year = _counts_per_year(repository, src, pdict)
     this_year = datetime.date.today().year
     years = [int(y) for y in per_year.index if int(y) < this_year]
 
-    # ---- Only two menus: starting year and area unit ----------------------------
-    year = st.sidebar.select_slider(
-        "Compare today with",
-        years,
-        value=years[0],
-        help="State of OpenStreetMap on 1 January of that year.",
+    # ---- Menus: comparison switch, year and area unit ------------------------------
+    compare = st.sidebar.toggle(
+        "Compare with today",
+        value=False,
+        help="Shows which clubs are gone, new or still there since the chosen year.",
     )
+    year = _focus_year(years, compare)
     area_label = st.sidebar.segmented_control(
-        "Show changes per",
+        "Show per",
         list(pdict["areas"].keys()),
         default=pdict["default_area"],
         format_func=lambda a: pdict["area_labels"][a],
@@ -587,6 +602,143 @@ def _focus_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceReposi
         "Tip: switch on *Explore all data sources* above for the other places and menus."
     )
 
+    if compare:
+        assert year is not None  # the slider offers no "Today" when comparing
+        _focus_change_view(pdict, df_residents, repository, per_year, year, area_label)
+    else:
+        _focus_snapshot_view(pdict, df_residents, repository, per_year, year, area_label)
+
+
+def _focus_year(years: list[int], compare: bool) -> int | None:
+    """Year slider of the focused view; None means today. Today is only offered without the
+    comparison, because comparing today with today shows nothing."""
+    if compare:
+        return st.sidebar.select_slider(
+            "Compare today with",
+            years,
+            value=years[0],
+            help="State of OpenStreetMap on 1 January of that year.",
+            key="focus_year_compare",
+        )
+    chosen = st.sidebar.select_slider(
+        "Year",
+        [*years, "Today"],
+        value="Today",
+        help="State of OpenStreetMap on 1 January of that year.",
+        key="focus_year",
+    )
+    return None if chosen == "Today" else int(chosen)
+
+
+def _focus_snapshot_view(
+    pdict: dict,
+    df_residents: pd.DataFrame,
+    repository: PlaceRepository,
+    per_year: pd.Series,
+    year: int | None,
+    area_label: str,
+) -> None:
+    """All clubs of one year, or of today"""
+    src = pdict["focus_source"]
+    snapshot, plz, dis, quality = prepare_source(repository, src, pdict, year)
+    places = snapshot.places
+    key = pdict["areas"][area_label]
+    areas = plz if key == "PLZ" else dis
+    residents = residents_by_area(df_residents, plz, dis, key)
+    agg = aggregate(places, areas, key, "Number", residents)
+    when = "today" if year is None else f"on 1 January {year}"
+    area_name = pdict["area_labels"][area_label][:-1]
+
+    _hero(
+        "OpenStreetMap · Berlin nightlife",
+        pdict["focus_title"],
+        pdict["focus_question_snapshot"].format(when=when),
+    )
+
+    # ---- Key figures --------------------------------------------------------------
+    top = agg.sort_values("count", ascending=False).iloc[0]
+    empty_areas = int((agg["count"] == 0).sum())
+    c1, c2, c3 = st.container(key="kpis").columns(3)
+    c1.metric("Clubs " + when, snapshot.count, border=True)
+    c2.metric(
+        f"Most clubs per {area_name.lower()}",
+        int(top["count"]),
+        delta=str(top[key]),
+        delta_color="off",
+        delta_arrow="off",
+        border=True,
+    )
+    c3.metric(
+        f"{area_name}s without clubs",
+        empty_areas,
+        delta=f"of {len(agg)}",
+        delta_color="off",
+        delta_arrow="off",
+        border=True,
+    )
+
+    tab_map, tab_trend, tab_area, tab_data = st.tabs(
+        ["🗺️ Map", "📈 Trend", f"🏙️ Per {area_name.lower()}", "🔎 Data"]
+    )
+
+    with tab_map:
+        _legend([(CFG["place_color"], f"Clubs {when} · {snapshot.count}")])
+        _show_map(make_place_map(places), key="focus_place_map")
+
+    with tab_trend:
+        n_today = prepare_source(repository, src, pdict)[0].count
+        _focus_trend(per_year, year, n_today)
+
+    with tab_area:
+        colors = list(pdict["colorscales"].values())[0]
+        _show_map(make_map(places, agg, "Choropleth", key, colors, "Clubs"), key="focus_area_map")
+        table = (
+            pd.DataFrame(agg.drop(columns="geometry"))
+            .loc[lambda d: d["count"] > 0]
+            .sort_values("count", ascending=False)
+        )
+        st.dataframe(
+            table,
+            hide_index=True,
+            use_container_width=True,
+            column_order=[key, "count"],
+            column_config={
+                key: st.column_config.TextColumn(area_name),
+                "count": st.column_config.NumberColumn("Clubs"),
+            },
+        )
+
+    with tab_data:
+        names = places[["name", key]].dropna(subset=["name"]).sort_values("name")
+        st.markdown(f"**Clubs {when}** ({snapshot.count})")
+        st.dataframe(names, hide_index=True, use_container_width=True, height=280)
+        st.download_button(
+            "Download club list (CSV)",
+            names.to_csv(index=False, sep=";"),
+            file_name=f"nightclubs_{year or 'today'}.csv",
+            mime="text/csv",
+        )
+        with st.expander(f"Data quality (clubs {when})"):
+            st.dataframe(quality, hide_index=True, use_container_width=True)
+
+    _focus_footer(pdict, src, year)
+
+    ctx = chat.build_context(
+        f"{src} {when}", "All", area_label, "Number", "Point map", key, places, agg, quality
+    )
+    chat.render_chat(ctx, pdict)
+
+
+def _focus_change_view(
+    pdict: dict,
+    df_residents: pd.DataFrame,
+    repository: PlaceRepository,
+    per_year: pd.Series,
+    year: int,
+    area_label: str,
+) -> None:
+    """How the clubs changed between a year and today, and where"""
+    src = pdict["focus_source"]
     snapshot_then, plz, dis, _ = prepare_source(repository, src, pdict, year)
     snapshot_now, _, _, quality = prepare_source(repository, src, pdict)
     pts_now = snapshot_now.places
@@ -642,20 +794,8 @@ def _focus_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceReposi
         )
         _show_map(make_change_map(place_change), key="focus_map")
 
-    # ---- Trend: clubs per year --------------------------------------------------
     with tab_trend:
-        peak_year = int(per_year.idxmax())
-        peak = int(per_year.max())
-        _note(
-            f"<b>Peak:</b> {peak} clubs in {peak_year}. "
-            f"<b>Today:</b> {n_now} clubs, that is {n_now - peak:+d} compared with the peak."
-        )
-        trend_df = pd.DataFrame({"Year": per_year.index.astype(int), "Clubs": per_year.values})
-        st.altair_chart(_trend_chart(trend_df, year), use_container_width=True)
-        st.caption(
-            "Number of nightclubs in OpenStreetMap on 1 January of each year. "
-            f"The dashed line marks {year}."
-        )
+        _focus_trend(per_year, year, n_now)
 
     # ---- Per area: where clubs were lost or gained --------------------------------
     with tab_area:
@@ -710,12 +850,7 @@ def _focus_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceReposi
         with st.expander("Data quality (clubs today)"):
             st.dataframe(quality, hide_index=True, use_container_width=True)
 
-    st.caption(
-        "© OpenStreetMap contributors · data downloaded on "
-        + _download_date(pdict, src)
-        + " · OSM history shows when places were mapped or removed in OSM, which can lag behind"
-        " real openings and closings."
-    )
+    _focus_footer(pdict, src, year)
 
     # ---- Chat assistant: the table it gets holds the net change per area ------------------
     residents = residents_by_area(df_residents, plz, dis, key)
@@ -734,6 +869,33 @@ def _focus_view(pdict: dict, df_residents: pd.DataFrame, repository: PlaceReposi
         quality,
     )
     chat.render_chat(ctx, pdict)
+
+
+def _focus_trend(per_year: pd.Series, year: int | None, n_now: int) -> None:
+    """Trend tab: clubs per year, with the chosen year marked"""
+    peak_year = int(per_year.idxmax())
+    peak = int(per_year.max())
+    _note(
+        f"<b>Peak:</b> {peak} clubs in {peak_year}. "
+        f"<b>Today:</b> {n_now} clubs, that is {n_now - peak:+d} compared with the peak."
+    )
+    marked_year = int(per_year.index.max()) if year is None else year
+    trend_df = pd.DataFrame({"Year": per_year.index.astype(int), "Clubs": per_year.values})
+    st.altair_chart(_trend_chart(trend_df, marked_year), use_container_width=True)
+    st.caption(
+        "Number of nightclubs in OpenStreetMap on 1 January of each year. "
+        f"The dashed line marks {marked_year}."
+    )
+
+
+def _focus_footer(pdict: dict, src: str, year: int | None) -> None:
+    caption = "© OpenStreetMap contributors · data downloaded on " + _download_date(pdict, src)
+    if year is not None:
+        caption += (
+            " · OSM history shows when places were mapped or removed in OSM, which can lag"
+            " behind real openings and closings."
+        )
+    st.caption(caption)
 
 
 # ---- Full dashboard: all sources and menus (Part A) ---------------------------

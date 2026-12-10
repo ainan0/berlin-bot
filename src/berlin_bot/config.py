@@ -59,6 +59,7 @@ p["focus_question"] = (
     "How has Berlin's club scene changed since {year}? Where did clubs close, "
     "and where did new ones open?"
 )
+p["focus_question_snapshot"] = "Where are Berlin's clubs {when}?"
 p["default_area"] = "District (Bezirk)"  # 12 districts read easier than 190 postal codes
 
 # Plain-language labels for the menus (the values on the left are used in the code)
@@ -75,6 +76,7 @@ p["maptype_labels"] = {
 }
 
 # Colours: gone / new / still there, and the diverging scale for the net change per area
+p["place_color"] = "#c77dff"
 p["change_colors"] = {"gone": "#ff3b6b", "new": "#2ee6a8", "still there": "#8a8fb5"}
 p["net_change_colors"] = ["#ff3b6b", "#2a2a40", "#2ee6a8"]  # loss - no change - gain
 p["map_tiles"] = "OpenStreetMap"
