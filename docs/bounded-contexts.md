@@ -11,8 +11,12 @@ Each context is one package under src/berlin_bot/.
 
 ## Context map
 
-data_acquisition → geo_analysis → visualization → assistant
+![Context map](assets/context-map.png)
 
+Arrows point in the direction the data flows. Dashed boxes are external systems.
+
+- OpenStreetMap delivers the raw data to data_acquisition through the Overpass API.
 - data_acquisition delivers the OSM files to geo_analysis.
 - geo_analysis delivers the indicators and changes per area to visualization.
 - visualization delivers the selected view and its numbers to assistant.
+- The LLM provider generates the answers of assistant.
