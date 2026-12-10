@@ -22,7 +22,6 @@ import requests
 from osmnx._errors import ResponseStatusCodeError
 
 from berlin_bot.config import pdict
-from berlin_bot.paths import PROJECT_ROOT
 
 # Columns that are kept (if they exist for the downloaded objects)
 KEEP = [
@@ -142,7 +141,6 @@ def write_info(label):
 
 
 def main():
-    os.chdir(PROJECT_ROOT)
     labels = sys.argv[1:] or list(pdict["sources"].keys())
     for label in labels:
         cfg = pdict["sources"][label]

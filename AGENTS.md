@@ -4,6 +4,8 @@ Streamlit app that shows how Berlin's nightclub scene changed since 2013, based 
 
 ## Commands
 
+Run all commands from the project root. Data paths like datasets/ are relative to it.
+
 - uv sync: install dependencies
 - uv run berlin-bot: start the app
 - uv run download-osm: download the OSM data again
