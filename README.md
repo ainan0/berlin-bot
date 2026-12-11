@@ -11,10 +11,11 @@ using OpenStreetMap (OSM) data.
 
 ## Features
 
-- Historical comparison of Berlin's nightclub scene
+- All clubs of a chosen year, or a comparison of that year with today
 - Interactive map of newly mapped and no longer mapped clubs
 - Visualization of long-term trends
 - Spatial analysis by district and postal code (PLZ)
+- Explore view for other places, like restaurants and pharmacies
 - Downloadable data tables
 - AI chatbot powered by OpenRouter
 
@@ -66,21 +67,35 @@ Open http://localhost:8501 in your browser.
 
 ## Project Structure
 
+The code follows domain-driven design, with one package per bounded context.
+See [AGENTS.md](AGENTS.md) for the rules.
+
 ```text
 berlin-bot/
-├── datasets/              Historical OSM data and geographical data
+├── datasets/                OSM data and area geometries
+├── docs/                    Contexts, class diagram, event storming
 ├── src/berlin_bot/
-│   ├── config.py          Application configuration
-│   ├── download_osm.py     OSM data download
-│   ├── app.py             Streamlit entry point
+│   ├── app.py               Streamlit entry point, wires the parts together
+│   ├── launcher.py          Starts Streamlit for uv run berlin-bot
+│   ├── config.py            Application configuration
+│   ├── data_acquisition/    Download of the OSM data
+│   ├── geo_analysis/        Snapshots, changes and areas
+│   ├── visualization/       Maps and views (being moved here from core/)
+│   ├── assistant/           Chatbot (being moved here from core/)
 │   └── core/
-│       ├── methods.py     Data analysis and visualization
-│       └── chat.py        AI chatbot integration
-├── .env.example           API key template
-├── pyproject.toml         Project configuration
-├── uv.lock                Dependency lockfile
-└── README.md
+│       ├── methods.py       Streamlit views and maps
+│       └── chat.py          AI chatbot integration
+├── AGENTS.md                Rules for structure and tests
+├── .env.example             API key template
+├── pyproject.toml           Project configuration
+└── uv.lock                  Dependency lockfile
 ```
+
+## Documentation
+
+- [Bounded contexts and context map](docs/bounded-contexts.md)
+- [Class diagram](docs/classes.md)
+- [Event storming board](docs/assets/Eventstorming.pdf)
 
 ## Technologies
 

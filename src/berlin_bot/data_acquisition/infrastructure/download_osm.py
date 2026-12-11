@@ -22,7 +22,7 @@ import requests
 from osmnx._errors import ResponseStatusCodeError
 
 from berlin_bot.config import pdict
-from berlin_bot.paths import PROJECT_ROOT
+from berlin_bot.data_acquisition.domain.place_type import PlaceType
 
 # Columns that are kept (if they exist for the downloaded objects)
 KEEP = [
@@ -57,10 +57,11 @@ def with_backoff[T](action: Callable[[], T], description: str) -> T:
     raise AssertionError("unreachable")
 
 
-def fetch_points(cfg) -> pd.DataFrame:
-    """Downloads all OSM objects of one source (one point per object)"""
+def fetch_points(place_type: PlaceType) -> pd.DataFrame:
+    """Downloads all OSM objects of one place type (one point per object)"""
     gdf = with_backoff(
-        lambda: ox.features_from_place("Berlin, Germany", tags=cfg["tags"]), "Overpass request"
+        lambda: ox.features_from_place("Berlin, Germany", tags=place_type.osm_tags),
+        "Overpass request",
     )
 
     # The index is (element type, id). Turn it into normal columns "osm_type" and "osm_id".
@@ -76,11 +77,11 @@ def fetch_points(cfg) -> pd.DataFrame:
     gdf["lat"] = centroids.y
     gdf["lon"] = centroids.x
 
-    # Tags do not exist for every object. Add missing columns from KEEP and cfg["subcat"]
+    # Tags do not exist for every object. Add missing columns from KEEP and the category tag
     # (filled with pd.NA), so that later code never fails on a missing column.
     # dict.fromkeys drops repeats ("name" is also in KEEP) and keeps the order
     columns = list(
-        dict.fromkeys(["osm_type", "osm_id", "name", "lat", "lon", *KEEP, cfg["subcat"]])
+        dict.fromkeys(["osm_type", "osm_id", "name", "lat", "lon", *KEEP, place_type.category_tag])
     )
     for col in columns:
         if col not in gdf.columns:
@@ -94,22 +95,21 @@ def save(df: pd.DataFrame, file: str) -> None:
     df.to_csv("datasets/" + file, sep=";", index=False, encoding="utf-8")
 
 
-def download_source(label, cfg):
-    """Stores the current objects of one source as csv"""
-    print("Downloading:", label, cfg["tags"])
-    df = fetch_points(cfg)
-    save(df, cfg["file"])
-    print("  saved", len(df), "objects to datasets/" + cfg["file"])
+def download_source(place_type: PlaceType) -> None:
+    """Stores the current objects of one place type as csv"""
+    print("Downloading:", place_type.label, place_type.osm_tags)
+    df = fetch_points(place_type)
+    save(df, place_type.file)
+    print("  saved", len(df), "objects to datasets/" + place_type.file)
 
 
-def download_history(label, cfg):
-    """Stores the objects of one source on 1 January of each year as csv, with a column year.
+def download_history(place_type: PlaceType, history_file: str, start_year: int) -> None:
+    """Stores the objects of one place type on 1 January of each year as csv, with a column year.
 
     osmnx caches every finished request, so a run that fails continues at the failed year.
     """
-    history = cfg["history"]
-    years = range(history["start_year"], datetime.date.today().year + 1)
-    print(f"Downloading history: {label}, {years[0]}-{years[-1]}")
+    years = range(start_year, datetime.date.today().year + 1)
+    print(f"Downloading history: {place_type.label}, {years[0]}-{years[-1]}")
     default_settings = ox.settings.overpass_settings
     frames = []
     try:
@@ -118,15 +118,15 @@ def download_history(label, cfg):
             ox.settings.overpass_settings = (
                 f'[out:json][timeout:{{timeout}}][date:"{year}-01-01T00:00:00Z"]{{maxsize}}'
             )
-            df = fetch_points(cfg)
+            df = fetch_points(place_type)
             df.insert(0, "year", year)
             frames.append(df)
             print(f"  {year}: {len(df)} objects")
     finally:
         ox.settings.overpass_settings = default_settings
     df = pd.concat(frames, ignore_index=True)
-    save(df, history["file"])
-    print(f"  saved {len(df)} rows ({len(years)} years) to datasets/{history['file']}")
+    save(df, history_file)
+    print(f"  saved {len(df)} rows ({len(years)} years) to datasets/{history_file}")
 
 
 def write_info(label):
@@ -142,13 +142,12 @@ def write_info(label):
 
 
 def main():
-    os.chdir(PROJECT_ROOT)
     labels = sys.argv[1:] or list(pdict["sources"].keys())
     for label in labels:
-        cfg = pdict["sources"][label]
-        download_source(label, cfg)
-        if "history" in cfg:
-            download_history(label, cfg)
+        place_type = pdict["sources"][label]
+        download_source(place_type)
+        if place_type.history_file and place_type.history_start_year:
+            download_history(place_type, place_type.history_file, place_type.history_start_year)
         write_info(label)
 
 

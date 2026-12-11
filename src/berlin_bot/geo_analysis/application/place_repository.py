@@ -1,0 +1,23 @@
+from typing import Protocol
+
+import geopandas as gpd
+import pandas as pd
+
+from berlin_bot.data_acquisition.domain.place_type import PlaceType
+from berlin_bot.geo_analysis.domain.place_snapshot import PlaceSnapshot
+
+
+class PlaceRepository(Protocol):
+    """Where the places and areas come from. The app depends only on this interface."""
+
+    def areas(self, key: str) -> gpd.GeoDataFrame:
+        """One polygon per area; key is PLZ or Bezirk"""
+        ...
+
+    def snapshot(self, place_type: PlaceType, year: int | None) -> PlaceSnapshot:
+        """The places on 1 January of year, or today when year is None"""
+        ...
+
+    def counts_per_year(self, place_type: PlaceType) -> pd.Series:
+        """Number of places on 1 January of each year, from the history of the place type"""
+        ...

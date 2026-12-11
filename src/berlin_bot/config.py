@@ -1,3 +1,5 @@
+from berlin_bot.data_acquisition.domain.place_type import PlaceType
+
 p = dict()
 
 # -----------------------------------------------------------------------------
@@ -9,53 +11,26 @@ p["file_residents"] = "plz_einwohner.csv"
 p["file_info"] = "osm_download_info.json"  # written by download_osm.py
 
 # -----------------------------------------------------------------------------
-# OSM data sources. The pull-down menu "Data source" is generated from this dict.
-#   tags   : OSM tags used for the download (key: value or key: list of values)
-#   file   : csv file in "datasets/" written by download_osm.py
-#   subcat : OSM tag used for the dependent pull-down menu "Category filter"
-#   history: optional; snapshots of the objects on 1 January of each year
-#            file       : csv file in "datasets/", one row per object and year
-#            start_year : first year; Overpass keeps history only since September 2012
-p["sources"] = {
-    "Restaurants": {
-        "tags": {"amenity": "restaurant"},
-        "file": "osm_restaurants.csv",
-        "subcat": "cuisine",
-    },
-    "Cafes": {"tags": {"amenity": "cafe"}, "file": "osm_cafes.csv", "subcat": "cuisine"},
-    "Fast food": {
-        "tags": {"amenity": "fast_food"},
-        "file": "osm_fast_food.csv",
-        "subcat": "cuisine",
-    },
-    "Pharmacies": {
-        "tags": {"amenity": "pharmacy"},
-        "file": "osm_pharmacies.csv",
-        "subcat": "brand",
-    },
-    "Supermarkets": {
-        "tags": {"shop": "supermarket"},
-        "file": "osm_supermarkets.csv",
-        "subcat": "brand",
-    },
-    "Playgrounds": {
-        "tags": {"leisure": "playground"},
-        "file": "osm_playgrounds.csv",
-        "subcat": "access",
-    },
-    "Charging stations": {
-        "tags": {"amenity": "charging_station"},
-        "file": "osm_charging.csv",
-        "subcat": "operator",
-    },
+# Place types. The pull-down menu "Places" is generated from this dict.
+_place_types = [
+    PlaceType("Restaurants", {"amenity": "restaurant"}, "osm_restaurants.csv", "cuisine"),
+    PlaceType("Cafes", {"amenity": "cafe"}, "osm_cafes.csv", "cuisine"),
+    PlaceType("Fast food", {"amenity": "fast_food"}, "osm_fast_food.csv", "cuisine"),
+    PlaceType("Pharmacies", {"amenity": "pharmacy"}, "osm_pharmacies.csv", "brand"),
+    PlaceType("Supermarkets", {"shop": "supermarket"}, "osm_supermarkets.csv", "brand"),
+    PlaceType("Playgrounds", {"leisure": "playground"}, "osm_playgrounds.csv", "access"),
+    PlaceType("Charging stations", {"amenity": "charging_station"}, "osm_charging.csv", "operator"),
     # Hardly any club has a genre tag; wheelchair is the most often filled tag that splits clubs
-    "Nightclubs": {
-        "tags": {"amenity": "nightclub"},
-        "file": "osm_nightclubs.csv",
-        "subcat": "wheelchair",
-        "history": {"file": "osm_nightclubs_history.csv", "start_year": 2013},
-    },
-}
+    PlaceType(
+        "Nightclubs",
+        {"amenity": "nightclub"},
+        "osm_nightclubs.csv",
+        "wheelchair",
+        history_file="osm_nightclubs_history.csv",
+        history_start_year=2013,
+    ),
+]
+p["sources"] = {place_type.label: place_type for place_type in _place_types}
 
 # -----------------------------------------------------------------------------
 # Downloads: a failed request is repeated; the wait doubles after each try
@@ -84,6 +59,7 @@ p["focus_question"] = (
     "How has Berlin's club scene changed since {year}? Where did clubs close, "
     "and where did new ones open?"
 )
+p["focus_question_snapshot"] = "Where are Berlin's clubs {when}?"
 p["default_area"] = "District (Bezirk)"  # 12 districts read easier than 190 postal codes
 
 # Plain-language labels for the menus (the values on the left are used in the code)
@@ -100,6 +76,7 @@ p["maptype_labels"] = {
 }
 
 # Colours: gone / new / still there, and the diverging scale for the net change per area
+p["place_color"] = "#c77dff"
 p["change_colors"] = {"gone": "#ff3b6b", "new": "#2ee6a8", "still there": "#8a8fb5"}
 p["net_change_colors"] = ["#ff3b6b", "#2a2a40", "#2ee6a8"]  # loss - no change - gain
 p["map_tiles"] = "OpenStreetMap"

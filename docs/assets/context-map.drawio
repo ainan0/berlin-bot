@@ -1,0 +1,43 @@
+<mxfile host="drawio">
+  <diagram id="context-map" name="Context map">
+    <mxGraphModel dx="800" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="data_acquisition" value="&lt;b&gt;data_acquisition&lt;/b&gt;&lt;br&gt;Downloads OSM data" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="200" y="40" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="geo_analysis" value="&lt;b&gt;geo_analysis&lt;/b&gt;&lt;br&gt;Snapshots, changes, areas" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="200" y="160" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="visualization" value="&lt;b&gt;visualization&lt;/b&gt;&lt;br&gt;Maps and Streamlit views" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="200" y="280" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="assistant" value="&lt;b&gt;assistant&lt;/b&gt;&lt;br&gt;Chatbot over the view" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="200" y="400" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="osm" value="&lt;b&gt;OpenStreetMap&lt;/b&gt;&lt;br&gt;Overpass API" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;dashed=1;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="500" y="40" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="llm" value="&lt;b&gt;LLM provider&lt;/b&gt;&lt;br&gt;OpenRouter" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;dashed=1;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="500" y="400" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" style="endArrow=block;endFill=1;html=1;" edge="1" parent="1" source="data_acquisition" target="geo_analysis">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" style="endArrow=block;endFill=1;html=1;" edge="1" parent="1" source="geo_analysis" target="visualization">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" style="endArrow=block;endFill=1;html=1;" edge="1" parent="1" source="visualization" target="assistant">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" style="endArrow=block;endFill=1;html=1;" edge="1" parent="1" source="osm" target="data_acquisition">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" style="endArrow=block;endFill=1;html=1;" edge="1" parent="1" source="llm" target="assistant">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
