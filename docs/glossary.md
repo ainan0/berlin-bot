@@ -2,6 +2,8 @@
 
 | Term | Definition |
 |---|---|
+| Clubgoer | A user who wants to discover nightclubs and find clubs near a selected location in Berlin. |
+| Journalist | A user who analyses historical nightclub data to investigate changes in Berlin's club scene. |
 | Place | A geographic object recorded in OpenStreetMap, such as a nightclub, restaurant or pharmacy. |
 | Place Type | A group of places with the same purpose, such as nightclubs or bars. |
 | Place Snapshot | A collection of places recorded in OpenStreetMap at a specific point in time. |
