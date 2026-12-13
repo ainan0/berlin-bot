@@ -23,6 +23,8 @@ using OpenStreetMap (OSM) data.
 - Find the nearest nightclubs based on a postal code
 - Interactive trend map showing geographical changes in Berlin's club scene over time
 
+See [Prioritized Features](docs/priorities.md) for further details.
+
 ## Setup
 
 ### Install dependencies
@@ -119,10 +121,15 @@ berlin-bot/
 
 ## Documentation
 
-- [Bounded contexts and context map](docs/bounded-contexts.md)
-- [Class diagram](docs/classes.md)
+The documentation of the domain model, planned features
+and software architecture is located in `docs/`.
+
 - [Event storming board](docs/assets/Eventstorming.pdf)
+- [Bounded contexts and context map](docs/bounded-contexts.md)
 - [Glossary](docs/glossary.md)
+- [Prioritized features and user stories](docs/priorities.md)
+- [Use case diagram](docs/use-case-diagram.md)
+- [Class diagram](docs/classes.md)
 - [Sequence diagram](docs/sequence-diagram.md)
 
 ## Technologies
@@ -142,4 +149,11 @@ represent actual club openings or closures.
 ## Project Context
 
 Developed as part of the OpenStreetMap
-Geovisualization Berlin problem set.
+Geovisualization Berlin problem set for the
+Advanced Software Engineering module.
+
+## Generative AI Usage
+
+Generative AI was used to support documentation, UML modelling
+and the creation of unit tests. The generated suggestions
+were reviewed and adapted by the team.
