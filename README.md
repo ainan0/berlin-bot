@@ -14,7 +14,9 @@ using OpenStreetMap (OSM) data.
 - Interactive map of newly mapped and no longer mapped clubs
 - Visualization of long-term trends
 - Spatial analysis by district and postal code (PLZ)
-- Explore view for other places, like restaurants and pharmacies
+- Restaurants as a second kind of place, for comparison
+- Three map types: single places, clusters and heatmap
+- Filter by category, like wheelchair access or cuisine
 - Downloadable data tables
 - AI chatbot powered by OpenRouter
 

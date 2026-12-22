@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import pandas as pd
 from dotenv import load_dotenv
 
 from berlin_bot.config import pdict
@@ -16,15 +15,10 @@ load_dotenv()
 @ht.timer
 def main():
     """Main: Generation of Streamlit App for visualizing OpenStreetMap data in Berlin"""
-
-    # residents per PLZ; the OSM data is loaded inside the app, depending on the pull-down menus
-    df_residents = pd.read_csv("datasets/" + pdict["file_residents"], sep=",", decimal=".")
-    df_residents = m1.preprop_resid(df_residents)
-
     repository = CsvPlaceRepository(
         Path("datasets"), pdict["file_plz"], pdict["file_dis"], pdict["crs_geo"]
     )
-    m1.make_streamlit_app(pdict, df_residents, repository)
+    m1.make_streamlit_app(pdict, repository)
 
 
 if __name__ == "__main__":

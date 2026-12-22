@@ -1,16 +1,14 @@
 """
 Chat assistant for the dashboard (LLM API).
 
-Works with every provider that offers an OpenAI-compatible chat API
-(OpenAI, DeepSeek, Mistral, Anthropic compatibility endpoint, local Ollama ...).
-Providers are defined in config.py (p["llm_providers"]).
+Uses OpenRouter through its OpenAI-compatible chat API. The settings are in config.py.
 
 The assistant sees a text summary of the CURRENT dashboard state (selected menus, key figures,
-aggregated table, data quality report) - no raw OSM points are sent.
+table per area, data quality report) - no raw OSM points are sent.
 
 API key (first match wins):
-  1. .streamlit/secrets.toml          OPENAI_API_KEY = "sk-..."      (recommended, never commit it!)
-  2. environment variable             OPENAI_API_KEY
+  1. .streamlit/secrets.toml          OPENROUTER_API_KEY = "sk-..."  (never commit it!)
+  2. environment variable             OPENROUTER_API_KEY (also read from .env)
   3. password field in the sidebar    (kept only in the browser session)
 """
 
@@ -35,27 +33,20 @@ Rules:
 # =============================================================================
 # Context: what the assistant knows about the dashboard
 # =============================================================================
-def build_context(src, cat, area_label, ind, mtype, key, pts_f, agg, quality):
-    """Text summary of the current dashboard state"""
-    tbl = agg.drop(columns="geometry")[[key, "count", "area_km2", "Einwohner", "value"]].copy()
-    tbl["area_km2"] = tbl["area_km2"].round(2)
-    tbl = tbl.sort_values("value", ascending=False, na_position="last")
-
+def build_context(src, cat, area_label, shown, key, places, per_area, quality):
+    """Text summary of the current dashboard state. per_area: one row per area, no geometry."""
     lines = [
         "CURRENT DASHBOARD STATE",
         "Data source: " + str(src) + " (OpenStreetMap, Berlin)",
         "Category filter: " + str(cat),
         "Area unit: " + str(area_label),
-        "Indicator: " + str(ind) + "   (column 'value' in the table)",
-        "Map type: " + str(mtype),
-        "Objects shown: " + str(len(pts_f)),
-        "Areas without any object: " + str(int((agg["count"] == 0).sum())) + " of " + str(len(agg)),
+        "Shown: " + str(shown),
+        "Places shown: " + str(len(places)),
         "",
         "DATA QUALITY REPORT (complete data source, without category filter)",
         quality.to_csv(index=False, sep=";"),
-        "AGGREGATED TABLE (one row per area; count = number of objects, Einwohner = residents,",
-        "value = selected indicator, empty = not defined)",
-        tbl.to_csv(index=False, sep=";"),
+        "TABLE PER AREA",
+        per_area.to_csv(index=False, sep=";"),
     ]
     return "\n".join(lines)
 
@@ -88,35 +79,21 @@ def _stream_answer(client, model, messages, max_tokens):
 # =============================================================================
 def render_chat(context, pdict):
     """Chat panel (main area) + LLM settings (sidebar). Call at the end of the app."""
-    providers = pdict["llm_providers"]
-
     # ---- settings in the sidebar -------------------------------------------
     with st.sidebar.expander("Chat assistant (LLM settings)"):
-        names = list(providers.keys())
-        provider = st.selectbox(
-            "Provider", names, index=names.index(pdict["llm_default"]), key="llm_provider"
-        )
-        spec = providers[provider]
-        model = st.text_input("Model", spec["model"], key="llm_model_" + provider)
-        base_url = st.text_input(
-            "Base URL",
-            spec["base_url"],
-            key="llm_url_" + provider,
-            disabled=not spec.get("editable_url", False),
-        )
-        api_key = _secret(spec["secret"])
+        model = st.text_input("Model (OpenRouter)", pdict["llm_model"], key="llm_model")
+        secret = pdict["llm_secret"]
+        api_key = _secret(secret)
         if api_key:
-            st.caption("API key found (" + spec["secret"] + ").")
+            st.caption("API key found (" + secret + ").")
         else:
             api_key = st.text_input(
                 "API key",
                 type="password",
-                key="llm_key_" + provider,
-                help="Or set " + spec["secret"] + " in .streamlit/secrets.toml",
+                key="llm_key",
+                help="Or set " + secret + " in .env or .streamlit/secrets.toml",
             )
-        st.caption(
-            "Sent to the provider: your question and the aggregated numbers of the dashboard."
-        )
+        st.caption("Sent to OpenRouter: your question and the aggregated numbers of the dashboard.")
 
     # ---- chat panel ---------------------------------------------------------
     st.divider()
@@ -134,11 +111,8 @@ def render_chat(context, pdict):
         )
     else:
         st.caption(
-            'Ask about the current view, e.g. "Which three areas have the highest value?" or '
-            '"What do the data quality results mean for my conclusions?"  ·  Model: '
-            + provider
-            + " / "
-            + model
+            'Ask about the current view, e.g. "Which three areas have the most places?" or '
+            '"What do the data quality results mean for my conclusions?"  ·  Model: ' + model
         )
 
     for msg in st.session_state["chat_messages"]:
@@ -165,7 +139,7 @@ def render_chat(context, pdict):
     messages = [{"role": "system", "content": SYSTEM_PROMPT + "\n\n" + context}] + history
     with st.chat_message("assistant"):
         try:
-            client = OpenAI(api_key=api_key, base_url=base_url, timeout=60)
+            client = OpenAI(api_key=api_key, base_url=pdict["llm_base_url"], timeout=60)
             answer = st.write_stream(
                 _stream_answer(client, model, messages, pdict["llm_max_tokens"])
             )

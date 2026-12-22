@@ -7,19 +7,12 @@ p = dict()
 p["geocode"] = "PLZ"
 p["file_plz"] = "geodata_berlin_plz.csv"
 p["file_dis"] = "geodata_berlin_dis.csv"
-p["file_residents"] = "plz_einwohner.csv"
 p["file_info"] = "osm_download_info.json"  # written by download_osm.py
 
 # -----------------------------------------------------------------------------
-# Place types. The pull-down menu "Places" is generated from this dict.
+# Place types. The menu "Places" in the sidebar is generated from this dict.
 _place_types = [
     PlaceType("Restaurants", {"amenity": "restaurant"}, "osm_restaurants.csv", "cuisine"),
-    PlaceType("Cafes", {"amenity": "cafe"}, "osm_cafes.csv", "cuisine"),
-    PlaceType("Fast food", {"amenity": "fast_food"}, "osm_fast_food.csv", "cuisine"),
-    PlaceType("Pharmacies", {"amenity": "pharmacy"}, "osm_pharmacies.csv", "brand"),
-    PlaceType("Supermarkets", {"shop": "supermarket"}, "osm_supermarkets.csv", "brand"),
-    PlaceType("Playgrounds", {"leisure": "playground"}, "osm_playgrounds.csv", "access"),
-    PlaceType("Charging stations", {"amenity": "charging_station"}, "osm_charging.csv", "operator"),
     # Hardly any club has a genre tag; wheelchair is the most often filled tag that splits clubs
     PlaceType(
         "Nightclubs",
@@ -31,6 +24,8 @@ _place_types = [
     ),
 ]
 p["sources"] = {place_type.label: place_type for place_type in _place_types}
+# Short names for the places in labels and texts
+p["place_nouns"] = {"Restaurants": "Restaurants", "Nightclubs": "Clubs"}
 
 # -----------------------------------------------------------------------------
 # Downloads: a failed request is repeated; the wait doubles after each try
@@ -38,45 +33,25 @@ p["download_attempts"] = 5
 p["download_first_wait_s"] = 10
 
 # -----------------------------------------------------------------------------
-# Options of the other pull-down menus
+# Options of the menus
 p["areas"] = {"Postal code (PLZ)": "PLZ", "District (Bezirk)": "Bezirk"}
-p["indicators"] = ["Number", "Number per km2", "Number per 10,000 residents"]
-p["maptypes"] = ["Choropleth", "Heatmap", "Point map (clusters)"]
-p["colorscales"] = {
-    "Neon (purple-pink-yellow)": ["#3a0ca3", "#f72585", "#ffd60a"],
-    "Yellow-Red": ["yellow", "red"],
-    "White-Blue": ["white", "darkblue"],
-    "Green-Purple": ["lightgreen", "purple"],
-}
+p["area_labels"] = {"Postal code (PLZ)": "Postal codes", "District (Bezirk)": "Districts"}
+p["default_area"] = "District (Bezirk)"  # 12 districts read easier than 190 postal codes
+p["maptypes"] = ["Single places", "Clusters", "Heatmap"]
 
 # -----------------------------------------------------------------------------
-# Part B: use case "How has Berlin's club scene changed, and where did clubs close?"
-# The app opens in a focused nightclub view. All other sources and menus stay available
-# behind the switch "Explore all data sources".
-p["focus_source"] = "Nightclubs"
-p["focus_title"] = "Berlin Club Radar"
-p["focus_question"] = (
+# Use case "How has Berlin's club scene changed, and where did clubs close?"
+p["default_source"] = "Nightclubs"
+p["title"] = "Berlin Club Radar"
+p["question_change"] = (
     "How has Berlin's club scene changed since {year}? Where did clubs close, "
     "and where did new ones open?"
 )
-p["focus_question_snapshot"] = "Where are Berlin's clubs {when}?"
-p["default_area"] = "District (Bezirk)"  # 12 districts read easier than 190 postal codes
-
-# Plain-language labels for the menus (the values on the left are used in the code)
-p["area_labels"] = {"Postal code (PLZ)": "Postal codes", "District (Bezirk)": "Districts"}
-p["indicator_labels"] = {
-    "Number": "Number of places",
-    "Number per km2": "Places per km²",
-    "Number per 10,000 residents": "Places per 10,000 residents",
-}
-p["maptype_labels"] = {
-    "Choropleth": "Coloured areas",
-    "Heatmap": "Heatmap",
-    "Point map (clusters)": "Single places",
-}
+p["question_snapshot"] = "Where are Berlin's {places} {when}?"
 
 # Colours: gone / new / still there, and the diverging scale for the net change per area
 p["place_color"] = "#c77dff"
+p["area_colors"] = ["#3a0ca3", "#f72585", "#ffd60a"]  # few - many places per area
 p["change_colors"] = {"gone": "#ff3b6b", "new": "#2ee6a8", "still there": "#8a8fb5"}
 p["net_change_colors"] = ["#ff3b6b", "#2a2a40", "#2ee6a8"]  # loss - no change - gain
 p["map_tiles"] = "OpenStreetMap"
@@ -84,7 +59,6 @@ p["dark_map"] = True  # OSM tiles are darkened with a CSS filter to fit the dark
 
 # -----------------------------------------------------------------------------
 # Parameters
-p["min_residents"] = 500  # PLZ areas with fewer residents: no per-resident value
 p["top_n_category"] = 10  # number of entries in the category filter
 p["dup_distance_m"] = 10  # near-duplicate threshold (quality check)
 p["crs_geo"] = "EPSG:4326"
@@ -93,43 +67,11 @@ p["berlin_lat"] = (52.3, 52.7)  # plausibility box for coordinates
 p["berlin_lon"] = (13.0, 13.8)
 
 # -----------------------------------------------------------------------------
-# Chat assistant (LLM). Every provider with an OpenAI-compatible API works.
-#   secret : name of the API key in .streamlit/secrets.toml or in an environment variable
-# Model names change over time: they can also be edited in the sidebar of the app.
-p["llm_providers"] = {
-    "OpenRouter": {
-        "base_url": "https://openrouter.ai/api/v1",
-        "model": "anthropic/claude-haiku-5.5",
-        "secret": "OPENROUTER_API_KEY",
-    },
-    "OpenAI": {
-        "base_url": "https://api.openai.com/v1",
-        "model": "gpt-4o-mini",
-        "secret": "OPENAI_API_KEY",
-    },
-    "DeepSeek": {
-        "base_url": "https://api.deepseek.com",
-        "model": "deepseek-chat",
-        "secret": "DEEPSEEK_API_KEY",
-    },
-    "Mistral": {
-        "base_url": "https://api.mistral.ai/v1",
-        "model": "mistral-small-latest",
-        "secret": "MISTRAL_API_KEY",
-    },
-    "Anthropic (Claude)": {
-        "base_url": "https://api.anthropic.com/v1/",
-        "model": "claude-haiku-4-5-20251001",
-        "secret": "ANTHROPIC_API_KEY",
-    },
-    "Custom (OpenAI-compatible, e.g. local Ollama)": {
-        "base_url": "http://localhost:11434/v1",
-        "model": "llama3.1",
-        "secret": "LLM_API_KEY",
-        "editable_url": True,
-    },
-}
-p["llm_default"] = "OpenRouter"
+# Chat assistant (LLM) via OpenRouter. secret: name of the API key in .streamlit/secrets.toml
+# or in an environment variable. The model can also be changed in the sidebar of the app.
+p["llm_base_url"] = "https://openrouter.ai/api/v1"
+p["llm_model"] = "anthropic/claude-haiku-5.5"
+p["llm_secret"] = "OPENROUTER_API_KEY"
 p["llm_max_history"] = 10  # last messages sent to the LLM
 p["llm_max_tokens"] = 800  # maximum length of an answer
 
