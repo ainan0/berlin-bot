@@ -1,7 +1,7 @@
 import geopandas as gpd
 from shapely.geometry import box
 
-from berlin_bot.core.methods import count_per_area
+from berlin_bot.geo_analysis.domain.area_counts import count_per_area
 
 AREAS = gpd.GeoDataFrame(
     {"PLZ": [10115, 10999]},

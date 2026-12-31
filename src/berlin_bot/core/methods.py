@@ -3,7 +3,6 @@ import json
 import os
 
 import folium
-import geopandas as gpd
 import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
@@ -12,51 +11,13 @@ from berlin_bot.config import pdict as CFG  # only for colours
 from berlin_bot.core import HelperTools as ht
 from berlin_bot.core import chat
 from berlin_bot.geo_analysis.application.place_repository import PlaceRepository
+from berlin_bot.geo_analysis.application.report_quality import report_quality
+from berlin_bot.geo_analysis.application.show_snapshot import ShowSnapshot, SnapshotRequest
 from berlin_bot.geo_analysis.domain.place_change import PlaceChange
-from berlin_bot.geo_analysis.domain.place_snapshot import PlaceSnapshot
-from berlin_bot.geo_analysis.domain.quality_report import NEAR_DUPLICATE_DISTANCE_M, check_quality
-from berlin_bot.geo_analysis.infrastructure.near_pairs import count_near_duplicates
 from berlin_bot.ui.quality_table import make_quality_table
 from berlin_bot.visualization.infrastructure.area_maps import make_area_map, make_net_change_map
 from berlin_bot.visualization.infrastructure.place_maps import make_change_map, make_place_map
 from berlin_bot.visualization.infrastructure.trend_chart import make_trend_chart
-
-
-# =============================================================================
-# 2) Places per area
-# =============================================================================
-def count_per_area(places: gpd.GeoDataFrame, areas: gpd.GeoDataFrame, key: str) -> gpd.GeoDataFrame:
-    """One row per area with the number of places (column count), also areas without places"""
-    # Places outside all areas have key NaN, which made the column float: cast to the area dtype
-    area_keys = places[key].dropna().astype(areas[key].dtype)
-    counts = area_keys.value_counts().rename("count")
-    per_area = areas[[key, "geometry"]].merge(counts, left_on=key, right_index=True, how="left")
-    per_area["count"] = per_area["count"].fillna(0).astype(int)
-    return per_area
-
-
-# =============================================================================
-# 6) Streamlit app
-# =============================================================================
-# The leading underscore keeps the repository out of the cache key
-@st.cache_data(show_spinner="Loading data and assigning areas ...")
-def prepare_source(
-    _repository: PlaceRepository, label: str, pdict: dict, year: int | None = None
-) -> tuple[PlaceSnapshot, gpd.GeoDataFrame, gpd.GeoDataFrame, pd.DataFrame]:
-    """Loads the places of one place type and the areas, and runs the quality check.
-    With a year: the places on 1 January of that year."""
-    snapshot = _repository.snapshot(pdict["sources"][label], year)
-    plz = _repository.areas("PLZ")
-    dis = _repository.areas("Bezirk")
-    category_tag = snapshot.place_type.category_tag
-    near_duplicates = count_near_duplicates(snapshot.places, NEAR_DUPLICATE_DISTANCE_M)
-    report = check_quality(snapshot.places, plz["PLZ"], category_tag, near_duplicates)
-    return snapshot, plz, dis, make_quality_table(report, category_tag)
-
-
-@st.cache_data
-def _counts_per_year(_repository: PlaceRepository, label: str, pdict: dict) -> pd.Series:
-    return _repository.counts_per_year(pdict["sources"][label])
 
 
 def _download_date(pdict, label):
@@ -232,7 +193,9 @@ def _show_map(m: folium.Map, key: str) -> None:
 
 
 @ht.timer
-def make_streamlit_app(pdict: dict, repository: PlaceRepository) -> None:
+def make_streamlit_app(
+    pdict: dict, repository: PlaceRepository, show_snapshot: ShowSnapshot
+) -> None:
     """Makes Streamlit App: OSM data of Berlin. It opens with the nightclubs of today."""
     st.set_page_config(
         page_title=pdict["title"] + " · OpenStreetMap Berlin",
@@ -244,10 +207,10 @@ def make_streamlit_app(pdict: dict, repository: PlaceRepository) -> None:
     st.session_state["bb_dark"] = dark
     st.html(_style(dark))
     st.sidebar.divider()
-    _places_view(pdict, repository)
+    _places_view(pdict, repository, show_snapshot)
 
 
-def _places_view(pdict: dict, repository: PlaceRepository) -> None:
+def _places_view(pdict: dict, repository: PlaceRepository, show_snapshot: ShowSnapshot) -> None:
     """Shows the places of one year. For place types with a history, it can also show how
     they changed between a year and today."""
     src = st.sidebar.segmented_control(
@@ -268,7 +231,7 @@ def _places_view(pdict: dict, repository: PlaceRepository) -> None:
     year: int | None = None
     if place_type.has_history:
         # The snapshot of 1 January of this year is almost the same as today: not offered
-        per_year = _counts_per_year(repository, src, pdict)
+        per_year = repository.counts_per_year(place_type)
         this_year = datetime.date.today().year
         years = [int(y) for y in per_year.index if int(y) < this_year]
         compare = st.sidebar.toggle(
@@ -292,7 +255,7 @@ def _places_view(pdict: dict, repository: PlaceRepository) -> None:
         assert per_year is not None and year is not None  # only offered with a history
         _change_view(pdict, repository, src, per_year, year, category, area_label)
     else:
-        _snapshot_view(pdict, repository, src, per_year, year, category, area_label)
+        _snapshot_view(pdict, repository, show_snapshot, src, per_year, year, category, area_label)
 
 
 def _year_slider(years: list[int], compare: bool) -> int | None:
@@ -318,7 +281,7 @@ def _year_slider(years: list[int], compare: bool) -> int | None:
 
 def _category_filter(pdict: dict, repository: PlaceRepository, src: str) -> str:
     """Menu with the most frequent values of the category tag of today's places"""
-    snapshot_today = prepare_source(repository, src, pdict)[0]
+    snapshot_today = repository.snapshot(pdict["sources"][src], None)
     category_tag = snapshot_today.place_type.category_tag
     options = ["All"] + snapshot_today.category_options(pdict["top_n_category"])
     # The key makes the menu reset to "All" when the place type changes
@@ -332,6 +295,7 @@ def _filter_text(category_tag: str, category: str) -> str:
 def _snapshot_view(
     pdict: dict,
     repository: PlaceRepository,
+    show_snapshot: ShowSnapshot,
     src: str,
     per_year: pd.Series | None,
     year: int | None,
@@ -339,13 +303,14 @@ def _snapshot_view(
     area_label: str,
 ) -> None:
     """All places of one year, or of today"""
-    snapshot_all, plz, dis, quality = prepare_source(repository, src, pdict, year)
-    snapshot = snapshot_all.filter_by_category(category)
+    place_type = pdict["sources"][src]
+    key = pdict["areas"][area_label]
+    result = show_snapshot.execute(SnapshotRequest(place_type, year, category, key))
+    snapshot, per_area = result.snapshot, result.per_area
     category_tag = snapshot.place_type.category_tag
     places = snapshot.places
+    quality = make_quality_table(result.quality, category_tag)
     noun = pdict["place_nouns"][src]
-    key = pdict["areas"][area_label]
-    areas = plz if key == "PLZ" else dis
     when = "today" if year is None else f"on 1 January {year}"
     area_name = pdict["area_labels"][area_label][:-1]
 
@@ -358,24 +323,21 @@ def _snapshot_view(
     if places.empty:
         st.warning(f"No {noun.lower()} with {category_tag} = {category} {when}.")
         return
-    per_area = count_per_area(places, areas, key)
 
     # ---- Key figures --------------------------------------------------------------
-    top = per_area.sort_values("count", ascending=False).iloc[0]
-    empty_areas = int((per_area["count"] == 0).sum())
     c1, c2, c3 = st.container(key="kpis").columns(3)
     c1.metric(f"{noun} {when}", snapshot.count, border=True)
     c2.metric(
         f"Most per {area_name.lower()}",
-        int(top["count"]),
-        delta=str(top[key]),
+        result.busiest_count,
+        delta=result.busiest_area,
         delta_color="off",
         delta_arrow="off",
         border=True,
     )
     c3.metric(
         f"Empty {area_name.lower()}s",
-        empty_areas,
+        result.empty_areas,
         delta=f"of {len(per_area)}",
         delta_color="off",
         delta_arrow="off",
@@ -396,7 +358,7 @@ def _snapshot_view(
 
     if per_year is not None:
         with tabs["📈 Trend"]:
-            n_today = prepare_source(repository, src, pdict)[0].count
+            n_today = repository.snapshot(place_type, None).count
             _trend(per_year, year, n_today, noun)
 
     with tabs[f"🏙️ Per {area_name.lower()}"]:
@@ -455,8 +417,12 @@ def _change_view(
     area_label: str,
 ) -> None:
     """How the places changed between a year and today, and where"""
-    snapshot_then_all, plz, dis, _ = prepare_source(repository, src, pdict, year)
-    snapshot_now_all, _, _, quality = prepare_source(repository, src, pdict)
+    place_type = pdict["sources"][src]
+    snapshot_then_all = repository.snapshot(place_type, year)
+    snapshot_now_all = repository.snapshot(place_type, None)
+    quality = make_quality_table(
+        report_quality(repository, snapshot_now_all), place_type.category_tag
+    )
     snapshot_then = snapshot_then_all.filter_by_category(category)
     snapshot_now = snapshot_now_all.filter_by_category(category)
     category_tag = snapshot_now.place_type.category_tag
@@ -464,8 +430,7 @@ def _change_view(
     place_change = PlaceChange.between(snapshot_then, snapshot_now)
     noun = pdict["place_nouns"][src]
     key = pdict["areas"][area_label]
-    areas = plz if key == "PLZ" else dis
-    change = place_change.by_area(areas, key)
+    change = place_change.by_area(repository.areas(key), key)
     n_then, n_now = snapshot_then.count, snapshot_now.count
     n_gone, n_new = len(place_change.gone), len(place_change.new)
     area_name = pdict["area_labels"][area_label][:-1]

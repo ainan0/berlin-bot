@@ -5,6 +5,7 @@ import pandas as pd
 
 from berlin_bot.data_acquisition.domain.place_type import PlaceType
 from berlin_bot.geo_analysis.domain.place_snapshot import PlaceSnapshot
+from berlin_bot.geo_analysis.infrastructure.near_pairs import count_near_duplicates
 from berlin_bot.geo_analysis.infrastructure.spatial_join import assign_area
 
 
@@ -36,6 +37,9 @@ class CsvPlaceRepository:
     def counts_per_year(self, place_type: PlaceType) -> pd.Series:
         history = pd.read_csv(self.data_dir / self._history_file(place_type), sep=";")
         return history.groupby("year").size()
+
+    def count_near_duplicates(self, snapshot: PlaceSnapshot, distance_m: float) -> int:
+        return count_near_duplicates(gpd.GeoDataFrame(snapshot.places), distance_m)
 
     def _history_file(self, place_type: PlaceType) -> str:
         if place_type.history_file is None:
