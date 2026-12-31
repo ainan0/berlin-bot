@@ -8,12 +8,15 @@ import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
 
-from berlin_bot.config import pdict as CFG  # CRS, thresholds and colours
+from berlin_bot.config import pdict as CFG  # only for colours
 from berlin_bot.core import HelperTools as ht
 from berlin_bot.core import chat
 from berlin_bot.geo_analysis.application.place_repository import PlaceRepository
 from berlin_bot.geo_analysis.domain.place_change import PlaceChange
 from berlin_bot.geo_analysis.domain.place_snapshot import PlaceSnapshot
+from berlin_bot.geo_analysis.domain.quality_report import NEAR_DUPLICATE_DISTANCE_M, check_quality
+from berlin_bot.geo_analysis.infrastructure.near_pairs import count_near_duplicates
+from berlin_bot.ui.quality_table import make_quality_table
 from berlin_bot.visualization.infrastructure.area_maps import make_area_map, make_net_change_map
 from berlin_bot.visualization.infrastructure.place_maps import make_change_map, make_place_map
 from berlin_bot.visualization.infrastructure.trend_chart import make_trend_chart
@@ -33,82 +36,6 @@ def count_per_area(places: gpd.GeoDataFrame, areas: gpd.GeoDataFrame, key: str) 
 
 
 # =============================================================================
-# 4) Data quality
-# =============================================================================
-def _count_and_share(count: int, total: int) -> str:
-    """'12 (3.4 %)'; the share is left out when there is nothing to divide by"""
-    if total == 0:
-        return str(count)
-    return f"{count} ({count / total * 100:.1f} %)"
-
-
-def _is_missing(series: pd.Series) -> pd.Series:
-    """True for NaN and for empty or blank strings"""
-    return series.isna() | (series.astype(str).str.strip() == "")
-
-
-def _near_duplicates(gdf_points: gpd.GeoDataFrame) -> int:
-    """Number of objects that have another object with the same name closer than dup_distance_m"""
-    named = gdf_points.loc[~_is_missing(gdf_points["name"]), ["name", "geometry"]]
-    named = named.to_crs(CFG["crs_metric"])
-    pairs = gpd.sjoin(named, named, predicate="dwithin", distance=CFG["dup_distance_m"])
-    # The self-join also pairs every object with itself
-    pairs = pairs[
-        (pairs.index != pairs["index_right"]) & (pairs["name_left"] == pairs["name_right"])
-    ]
-    return pairs.index.nunique()
-
-
-def quality_report(
-    gdf_points: gpd.GeoDataFrame, gdf_areas: gpd.GeoDataFrame, subcat: str | None = None
-) -> pd.DataFrame:
-    """Automatic checks of one OSM file. Expects column 'PLZ' (from assign_area).
-    Returns DataFrame."""
-    total = len(gdf_points)
-    checks: list[tuple[str, str]] = [("Number of objects", str(total))]
-
-    without_name = int(_is_missing(gdf_points["name"]).sum())
-    checks.append(("Without name", _count_and_share(without_name, total)))
-    if subcat is not None and subcat in gdf_points.columns:
-        without_subcat = int(_is_missing(gdf_points[subcat]).sum())
-        checks.append((f"Without {subcat}", _count_and_share(without_subcat, total)))
-
-    near_duplicates = _near_duplicates(gdf_points)
-    checks.append(
-        (
-            f"Near-duplicates (same name, < {CFG['dup_distance_m']} m)",
-            _count_and_share(near_duplicates, total),
-        )
-    )
-
-    outside = int(gdf_points["PLZ"].isna().sum())
-    checks.append(("Outside Berlin (no PLZ area)", _count_and_share(outside, total)))
-
-    lat_min, lat_max = CFG["berlin_lat"]
-    lon_min, lon_max = CFG["berlin_lon"]
-    plausible = gdf_points.geometry.y.between(lat_min, lat_max) & gdf_points.geometry.x.between(
-        lon_min, lon_max
-    )
-    checks.append(("Implausible coordinates", _count_and_share(int((~plausible).sum()), total)))
-
-    has_postcode = ~_is_missing(gdf_points["addr:postcode"])
-    checks.append(("With addr:postcode", _count_and_share(int(has_postcode.sum()), total)))
-    # Only points that have both a postcode and a PLZ from the join can be compared
-    comparable = gdf_points[has_postcode & gdf_points["PLZ"].notna()]
-    joined_plz = comparable["PLZ"].astype(int).astype(str)
-    matches = int((comparable["addr:postcode"].str.strip() == joined_plz).sum())
-    checks.append(
-        ("addr:postcode equals PLZ of the join", _count_and_share(matches, len(comparable)))
-    )
-
-    plz_with_objects = gdf_points["PLZ"].dropna().astype(int)
-    empty_areas = int((~gdf_areas["PLZ"].isin(plz_with_objects)).sum())
-    checks.append(("PLZ areas without any object", _count_and_share(empty_areas, len(gdf_areas))))
-
-    return pd.DataFrame(checks, columns=["Check", "Result"])
-
-
-# =============================================================================
 # 6) Streamlit app
 # =============================================================================
 # The leading underscore keeps the repository out of the cache key
@@ -121,8 +48,10 @@ def prepare_source(
     snapshot = _repository.snapshot(pdict["sources"][label], year)
     plz = _repository.areas("PLZ")
     dis = _repository.areas("Bezirk")
-    quality = quality_report(snapshot.places, plz, snapshot.place_type.category_tag)
-    return snapshot, plz, dis, quality
+    category_tag = snapshot.place_type.category_tag
+    near_duplicates = count_near_duplicates(snapshot.places, NEAR_DUPLICATE_DISTANCE_M)
+    report = check_quality(snapshot.places, plz["PLZ"], category_tag, near_duplicates)
+    return snapshot, plz, dis, make_quality_table(report, category_tag)
 
 
 @st.cache_data

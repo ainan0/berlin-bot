@@ -60,11 +60,8 @@ p["dark_map"] = True  # OSM tiles are darkened with a CSS filter to fit the dark
 # -----------------------------------------------------------------------------
 # Parameters
 p["top_n_category"] = 10  # number of entries in the category filter
-p["dup_distance_m"] = 10  # near-duplicate threshold (quality check)
 p["crs_geo"] = "EPSG:4326"
 p["crs_metric"] = "EPSG:25833"  # ETRS89 / UTM 33N, metres (for area, distance)
-p["berlin_lat"] = (52.3, 52.7)  # plausibility box for coordinates
-p["berlin_lon"] = (13.0, 13.8)
 
 # -----------------------------------------------------------------------------
 # Chat assistant (LLM) via OpenRouter. secret: name of the API key in .streamlit/secrets.toml
