@@ -22,3 +22,13 @@
 | 14 | render_chat: OpenAI client | assistant/infrastructure/openrouter_client.py | yes, the adapter implements the LLMClient port |
 
 _snapshot_view mixes the same layers as _change_view and is split in the same way.
+
+## Package diagram
+
+![Package diagram](assets/package-diagram.png)
+
+- An arrow from A to B means that A may import B.
+- Every layer may also import shared. 
+- No other imports between layers are allowed.
+- Domain doesnt import any of the other packages (except shared)
+- app.py is the composition root, which means that it may import all other packages and drive the app
