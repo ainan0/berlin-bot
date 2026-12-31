@@ -1,6 +1,6 @@
 from dataclasses import dataclass, replace
 
-import geopandas as gpd
+import pandas as pd
 
 from berlin_bot.data_acquisition.domain.place_type import PlaceType
 from berlin_bot.geo_analysis.domain.filters import category_options, filter_category
@@ -14,7 +14,7 @@ class PlaceSnapshot:
 
     place_type: PlaceType
     year: int | None  # state on 1 January of that year; None means today
-    places: gpd.GeoDataFrame
+    places: pd.DataFrame
 
     @property
     def count(self) -> int:

@@ -1,4 +1,3 @@
-import geopandas as gpd
 import pandas as pd
 
 
@@ -12,18 +11,18 @@ def _split_values(series: pd.Series) -> pd.Series:
     )
 
 
-def category_options(gdf: gpd.GeoDataFrame, col: str, n: int = 10) -> list[str]:
+def category_options(places: pd.DataFrame, col: str, n: int = 10) -> list[str]:
     """The n most frequent values of a (multi-valued) attribute, for the dependent menu"""
-    if col not in gdf.columns:
+    if col not in places.columns:
         return []
-    values = _split_values(gdf[col]).explode().dropna()
+    values = _split_values(places[col]).explode().dropna()
     return values.value_counts().head(n).index.tolist()
 
 
-def filter_category(gdf: gpd.GeoDataFrame, col: str, category: str) -> gpd.GeoDataFrame:
+def filter_category(places: pd.DataFrame, col: str, category: str) -> pd.DataFrame:
     """Keeps objects that have <category> among their values
     (cuisine=italian;pizza counts for both)"""
     if category == "All":
-        return gdf
-    has_category = _split_values(gdf[col]).apply(lambda values: category in values)
-    return gdf[has_category]
+        return places
+    has_category = _split_values(places[col]).apply(lambda values: category in values)
+    return places[has_category]

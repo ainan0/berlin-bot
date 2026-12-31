@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-import geopandas as gpd
+import pandas as pd
 
 from berlin_bot.geo_analysis.domain.place_snapshot import PlaceSnapshot
 
@@ -13,9 +13,9 @@ class PlaceChange:
     Places are matched by OSM id, so a place that a mapper deleted and drew again gets a new id
     and counts as gone and new."""
 
-    gone: gpd.GeoDataFrame
-    new: gpd.GeoDataFrame
-    still_there: gpd.GeoDataFrame
+    gone: pd.DataFrame
+    new: pd.DataFrame
+    still_there: pd.DataFrame
 
     @classmethod
     def between(cls, then: PlaceSnapshot, now: PlaceSnapshot) -> "PlaceChange":
@@ -29,7 +29,7 @@ class PlaceChange:
             still_there=now.places[now_in_then],
         )
 
-    def by_area(self, areas: gpd.GeoDataFrame, key: str) -> gpd.GeoDataFrame:
+    def by_area(self, areas: pd.DataFrame, key: str) -> pd.DataFrame:
         """One row per area with the number of places then, now, gone, new and the net change"""
         out = areas[[key, "geometry"]].copy()
         for column, places in [
@@ -47,10 +47,10 @@ class PlaceChange:
         return out
 
 
-def _osm_id_list(places: gpd.GeoDataFrame) -> list[tuple[str, int]]:
+def _osm_id_list(places: pd.DataFrame) -> list[tuple[str, int]]:
     """(osm_type, osm_id) per place; the id alone is unique only within one OSM type"""
     return list(zip(places["osm_type"], places["osm_id"], strict=True))
 
 
-def _osm_ids(places: gpd.GeoDataFrame) -> set[tuple[str, int]]:
+def _osm_ids(places: pd.DataFrame) -> set[tuple[str, int]]:
     return set(_osm_id_list(places))
