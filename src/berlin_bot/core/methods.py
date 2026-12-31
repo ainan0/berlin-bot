@@ -2,21 +2,21 @@ import datetime
 import json
 import os
 
-import altair as alt
 import folium
 import geopandas as gpd
 import pandas as pd
 import streamlit as st
-from branca.colormap import LinearColormap
-from folium.plugins import HeatMap, MarkerCluster
 from streamlit_folium import st_folium
 
-from berlin_bot.config import pdict as CFG  # only for CRS and thresholds
+from berlin_bot.config import pdict as CFG  # CRS, thresholds and colours
 from berlin_bot.core import HelperTools as ht
 from berlin_bot.core import chat
 from berlin_bot.geo_analysis.application.place_repository import PlaceRepository
 from berlin_bot.geo_analysis.domain.place_change import PlaceChange
 from berlin_bot.geo_analysis.domain.place_snapshot import PlaceSnapshot
+from berlin_bot.visualization.infrastructure.area_maps import make_area_map, make_net_change_map
+from berlin_bot.visualization.infrastructure.place_maps import make_change_map, make_place_map
+from berlin_bot.visualization.infrastructure.trend_chart import make_trend_chart
 
 
 # =============================================================================
@@ -109,140 +109,6 @@ def quality_report(
 
 
 # =============================================================================
-# 5) Map
-# =============================================================================
-# Darkens only the base map tiles, so the coloured areas and circles keep their colours
-_DARK_TILES = (
-    ".leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) "
-    "contrast(.9) saturate(.6); } .leaflet-container { background: #0b0b16; }"
-)
-# Legend of the colour scale (branca draws it as svg text) and its size on phones
-_LEGEND = (
-    ".legend text, .legend .caption {{ fill: {c} !important; color: {c} !important; }}"
-    "@media (max-width: 640px) {{ .legend {{ transform: scale(.62); "
-    "transform-origin: top right; }} }}"
-)
-
-
-def _is_dark() -> bool:
-    """True when the app shows the dark theme (set in make_streamlit_app)"""
-    return st.session_state.get("bb_dark", True)
-
-
-def _base_map(location: list[float], zoom_start: int) -> folium.Map:
-    """Empty folium map with OSM tiles; in dark mode the tiles are darkened"""
-    m = folium.Map(location=location, zoom_start=zoom_start, tiles=CFG["map_tiles"])
-    dark = _is_dark() and CFG["dark_map"]
-    css = (_DARK_TILES if dark else "") + _LEGEND.format(c="#e6e6f5" if dark else "#1d1733")
-    m.get_root().header.add_child(folium.Element(f"<style>{css}</style>"))
-    return m
-
-
-CHANGE_COLORS: dict[str, str] = CFG["change_colors"]
-
-
-def _add_place_circles(
-    m: folium.Map, places: gpd.GeoDataFrame, color: str, radius: int, status: str | None = None
-) -> None:
-    """One coloured circle per place; the tooltip shows the name and, if given, the status"""
-    for lat, lon, name in zip(places.geometry.y, places.geometry.x, places["name"], strict=True):
-        if status is None:
-            label = None if pd.isna(name) else str(name)
-        else:
-            label = status if pd.isna(name) else f"{name} ({status})"
-        folium.CircleMarker(
-            [lat, lon],
-            radius=radius,
-            color=color,
-            weight=2,
-            fill=True,
-            fill_opacity=0.75,
-            tooltip=label,
-        ).add_to(m)
-
-
-def make_place_map(places: gpd.GeoDataFrame, maptype: str) -> folium.Map:
-    """Map of single places: one circle per place, marker clusters or a heatmap"""
-    m = _base_map([52.51, 13.40], 11)
-    # Folium wants [lat, lon], GeoPandas stores (x = lon, y = lat)
-    lat_lon = list(zip(places.geometry.y, places.geometry.x, strict=True))
-    if maptype == "Single places":
-        _add_place_circles(m, places, CFG["place_color"], radius=6)
-    elif maptype == "Clusters":
-        cluster = MarkerCluster().add_to(m)
-        for location, name in zip(lat_lon, places["name"], strict=True):
-            tooltip = None if pd.isna(name) else str(name)
-            folium.Marker(location, tooltip=tooltip).add_to(cluster)
-    elif maptype == "Heatmap":
-        HeatMap(lat_lon).add_to(m)
-    else:
-        raise ValueError(f"Unknown map type: {maptype}")
-    return m
-
-
-def make_area_map(per_area: gpd.GeoDataFrame, key: str, noun: str) -> folium.Map:
-    """Choropleth of the number of places per area, plus the legend"""
-    m = _base_map([52.51, 13.40], 10)
-    colormap = LinearColormap(
-        CFG["area_colors"], vmin=0, vmax=max(int(per_area["count"].max()), 1), caption=noun
-    )
-
-    def style(feature: dict) -> dict:
-        fill = colormap(feature["properties"]["count"])
-        return {"fillColor": fill, "color": "#55557a", "weight": 0.5, "fillOpacity": 0.75}
-
-    folium.GeoJson(
-        per_area[[key, "count", "geometry"]].to_json(),
-        style_function=style,
-        tooltip=folium.GeoJsonTooltip(fields=[key, "count"], aliases=[key, noun]),
-    ).add_to(m)
-    colormap.add_to(m)
-    return m
-
-
-def make_change_map(change: PlaceChange) -> folium.Map:
-    """One coloured circle per place: gone, new or still there"""
-    m = _base_map([52.51, 13.40], 11)
-    # Grey first, so that the coloured circles lie on top
-    layers = [("still there", change.still_there), ("gone", change.gone), ("new", change.new)]
-    for status, places in layers:
-        radius = 5 if status == "still there" else 7
-        _add_place_circles(m, places, CHANGE_COLORS[status], radius, status)
-    return m
-
-
-def make_net_change_map(gdf_change: gpd.GeoDataFrame, key: str, year: int, noun: str) -> folium.Map:
-    """Choropleth of the net change per area on a diverging scale: red = loss, green = gain"""
-    m = _base_map([52.51, 13.40], 10)
-    limit = max(int(gdf_change["net"].abs().max()), 1)  # symmetric, so 0 is the middle colour
-    loss, middle, gain = CFG["net_change_colors"]
-    if not _is_dark():
-        middle = "#efeaf7"  # the dark middle colour looks muddy on the light map
-    colormap = LinearColormap(
-        [loss, middle, gain],
-        vmin=-limit,
-        vmax=limit,
-        caption=f"Net change of {noun.lower()} since {year}",
-    )
-
-    def style(feature: dict) -> dict:
-        net = feature["properties"]["net"]
-        return {"fillColor": colormap(net), "color": "#55557a", "weight": 0.6, "fillOpacity": 0.8}
-
-    shown = gdf_change[[key, "then", "now", "gone", "new", "net", "geometry"]]
-    folium.GeoJson(
-        shown.to_json(),
-        style_function=style,
-        tooltip=folium.GeoJsonTooltip(
-            fields=[key, "then", "now", "gone", "new", "net"],
-            aliases=[key, f"{noun} {year}", f"{noun} today", "Gone", "New", "Net change"],
-        ),
-    ).add_to(m)
-    colormap.add_to(m)
-    return m
-
-
-# =============================================================================
 # 6) Streamlit app
 # =============================================================================
 # The leading underscore keeps the repository out of the cache key
@@ -270,6 +136,11 @@ def _download_date(pdict, label):
         with open(path, encoding="utf-8") as f:
             return json.load(f).get(label, "unknown")
     return "unknown"
+
+
+def _is_dark() -> bool:
+    """True when the app shows the dark theme (set in make_streamlit_app)"""
+    return st.session_state.get("bb_dark", True)
 
 
 # ---- Look and feel ----------------------------------------------------------
@@ -447,36 +318,6 @@ def make_streamlit_app(pdict: dict, repository: PlaceRepository) -> None:
     _places_view(pdict, repository)
 
 
-def _trend_chart(trend_df: pd.DataFrame, year: int, noun: str) -> alt.Chart:
-    """Places per year as a glowing line; the y axis starts near the data, not at 0, so the
-    change is visible. The chosen starting year is marked."""
-    base = alt.Chart(trend_df).encode(
-        x=alt.X("Year:O", axis=alt.Axis(labelAngle=0, title=None)),
-        y=alt.Y("Count:Q", scale=alt.Scale(zero=False, nice=True), title=noun),
-        tooltip=["Year", "Count"],
-    )
-    gradient = alt.Gradient(
-        gradient="linear",
-        stops=[
-            alt.GradientStop(color="rgba(255,46,136,0.45)", offset=0),
-            alt.GradientStop(color="rgba(255,46,136,0.0)", offset=1),
-        ],
-        x1=1,
-        x2=1,
-        y1=0,
-        y2=1,
-    )
-    area = base.mark_area(color=gradient, interpolate="monotone")
-    line = base.mark_line(color="#ff2e88", strokeWidth=3, interpolate="monotone")
-    points = base.mark_circle(size=70, color="#4cc9f0" if _is_dark() else "#0b8fbf", opacity=1)
-    start = (
-        alt.Chart(trend_df[trend_df["Year"] == year])
-        .mark_rule(color="#ffd60a", strokeDash=[4, 4], strokeWidth=2)
-        .encode(x="Year:O")
-    )
-    return (area + line + points + start).properties(height=360)
-
-
 def _places_view(pdict: dict, repository: PlaceRepository) -> None:
     """Shows the places of one year. For place types with a history, it can also show how
     they changed between a year and today."""
@@ -622,7 +463,7 @@ def _snapshot_view(
             "Map type", pdict["maptypes"], default=pdict["maptypes"][0], required=True
         )
         _legend([(CFG["place_color"], f"{noun} {when} · {snapshot.count}")])
-        _show_map(make_place_map(places, maptype), key="place_map")
+        _show_map(make_place_map(places, maptype, _is_dark()), key="place_map")
 
     if per_year is not None:
         with tabs["📈 Trend"]:
@@ -630,7 +471,7 @@ def _snapshot_view(
             _trend(per_year, year, n_today, noun)
 
     with tabs[f"🏙️ Per {area_name.lower()}"]:
-        _show_map(make_area_map(per_area, key, noun), key="area_map")
+        _show_map(make_area_map(per_area, key, noun, _is_dark()), key="area_map")
         table = (
             pd.DataFrame(per_area.drop(columns="geometry"))
             .loc[lambda d: d["count"] > 0]
@@ -738,12 +579,15 @@ def _change_view(
     with tab_map:
         _legend(
             [
-                (CHANGE_COLORS["gone"], f"Gone since {year} · {n_gone}"),
-                (CHANGE_COLORS["new"], f"New since {year} · {n_new}"),
-                (CHANGE_COLORS["still there"], f"Still there · {len(place_change.still_there)}"),
+                (CFG["change_colors"]["gone"], f"Gone since {year} · {n_gone}"),
+                (CFG["change_colors"]["new"], f"New since {year} · {n_new}"),
+                (
+                    CFG["change_colors"]["still there"],
+                    f"Still there · {len(place_change.still_there)}",
+                ),
             ]
         )
-        _show_map(make_change_map(place_change), key="change_map")
+        _show_map(make_change_map(place_change, _is_dark()), key="change_map")
 
     with tab_trend:
         n_today = snapshot_now_all.count
@@ -761,7 +605,7 @@ def _change_view(
                     f" ({winners['net'].iloc[0]:+d})"
                 )
             _note(text)
-        _show_map(make_net_change_map(change, key, year, noun), key="net_change_map")
+        _show_map(make_net_change_map(change, key, year, noun, _is_dark()), key="net_change_map")
 
         table = (
             pd.DataFrame(change.drop(columns="geometry"))
@@ -829,7 +673,9 @@ def _trend(per_year: pd.Series, year: int | None, n_now: int, noun: str) -> None
     )
     marked_year = int(per_year.index.max()) if year is None else year
     trend_df = pd.DataFrame({"Year": per_year.index.astype(int), "Count": per_year.values})
-    st.altair_chart(_trend_chart(trend_df, marked_year, noun), use_container_width=True)
+    st.altair_chart(
+        make_trend_chart(trend_df, marked_year, noun, _is_dark()), use_container_width=True
+    )
     st.caption(
         f"Number of {noun.lower()} in OpenStreetMap on 1 January of each year, "
         f"without category filter. The dashed line marks {marked_year}."
