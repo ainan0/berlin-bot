@@ -10,10 +10,9 @@ from streamlit_folium import st_folium
 from berlin_bot.config import pdict as CFG  # only for colours
 from berlin_bot.core import HelperTools as ht
 from berlin_bot.core import chat
+from berlin_bot.geo_analysis.application.compare_with_today import CompareRequest, CompareWithToday
 from berlin_bot.geo_analysis.application.place_repository import PlaceRepository
-from berlin_bot.geo_analysis.application.report_quality import report_quality
 from berlin_bot.geo_analysis.application.show_snapshot import ShowSnapshot, SnapshotRequest
-from berlin_bot.geo_analysis.domain.place_change import PlaceChange
 from berlin_bot.ui.quality_table import make_quality_table
 from berlin_bot.visualization.infrastructure.area_maps import make_area_map, make_net_change_map
 from berlin_bot.visualization.infrastructure.place_maps import make_change_map, make_place_map
@@ -194,7 +193,10 @@ def _show_map(m: folium.Map, key: str) -> None:
 
 @ht.timer
 def make_streamlit_app(
-    pdict: dict, repository: PlaceRepository, show_snapshot: ShowSnapshot
+    pdict: dict,
+    repository: PlaceRepository,
+    show_snapshot: ShowSnapshot,
+    compare_with_today: CompareWithToday,
 ) -> None:
     """Makes Streamlit App: OSM data of Berlin. It opens with the nightclubs of today."""
     st.set_page_config(
@@ -207,10 +209,15 @@ def make_streamlit_app(
     st.session_state["bb_dark"] = dark
     st.html(_style(dark))
     st.sidebar.divider()
-    _places_view(pdict, repository, show_snapshot)
+    _places_view(pdict, repository, show_snapshot, compare_with_today)
 
 
-def _places_view(pdict: dict, repository: PlaceRepository, show_snapshot: ShowSnapshot) -> None:
+def _places_view(
+    pdict: dict,
+    repository: PlaceRepository,
+    show_snapshot: ShowSnapshot,
+    compare_with_today: CompareWithToday,
+) -> None:
     """Shows the places of one year. For place types with a history, it can also show how
     they changed between a year and today."""
     src = st.sidebar.segmented_control(
@@ -251,11 +258,12 @@ def _places_view(pdict: dict, repository: PlaceRepository, show_snapshot: ShowSn
         key="area",
     )
 
+    n_today = repository.snapshot(place_type, None).count
     if compare:
         assert per_year is not None and year is not None  # only offered with a history
-        _change_view(pdict, repository, src, per_year, year, category, area_label)
+        _change_view(pdict, compare_with_today, src, per_year, n_today, year, category, area_label)
     else:
-        _snapshot_view(pdict, repository, show_snapshot, src, per_year, year, category, area_label)
+        _snapshot_view(pdict, show_snapshot, src, per_year, n_today, year, category, area_label)
 
 
 def _year_slider(years: list[int], compare: bool) -> int | None:
@@ -294,10 +302,10 @@ def _filter_text(category_tag: str, category: str) -> str:
 
 def _snapshot_view(
     pdict: dict,
-    repository: PlaceRepository,
     show_snapshot: ShowSnapshot,
     src: str,
     per_year: pd.Series | None,
+    n_today: int,
     year: int | None,
     category: str,
     area_label: str,
@@ -358,7 +366,6 @@ def _snapshot_view(
 
     if per_year is not None:
         with tabs["📈 Trend"]:
-            n_today = repository.snapshot(place_type, None).count
             _trend(per_year, year, n_today, noun)
 
     with tabs[f"🏙️ Per {area_name.lower()}"]:
@@ -409,29 +416,23 @@ def _snapshot_view(
 
 def _change_view(
     pdict: dict,
-    repository: PlaceRepository,
+    compare_with_today: CompareWithToday,
     src: str,
     per_year: pd.Series,
+    n_today: int,
     year: int,
     category: str,
     area_label: str,
 ) -> None:
     """How the places changed between a year and today, and where"""
     place_type = pdict["sources"][src]
-    snapshot_then_all = repository.snapshot(place_type, year)
-    snapshot_now_all = repository.snapshot(place_type, None)
-    quality = make_quality_table(
-        report_quality(repository, snapshot_now_all), place_type.category_tag
-    )
-    snapshot_then = snapshot_then_all.filter_by_category(category)
-    snapshot_now = snapshot_now_all.filter_by_category(category)
-    category_tag = snapshot_now.place_type.category_tag
-    pts_now = snapshot_now.places
-    place_change = PlaceChange.between(snapshot_then, snapshot_now)
-    noun = pdict["place_nouns"][src]
     key = pdict["areas"][area_label]
-    change = place_change.by_area(repository.areas(key), key)
-    n_then, n_now = snapshot_then.count, snapshot_now.count
+    result = compare_with_today.execute(CompareRequest(place_type, year, category, key))
+    place_change, per_area = result.change, result.per_area
+    category_tag = place_type.category_tag
+    quality = make_quality_table(result.quality, category_tag)
+    noun = pdict["place_nouns"][src]
+    n_then, n_now = result.then.count, result.now.count
     n_gone, n_new = len(place_change.gone), len(place_change.new)
     area_name = pdict["area_labels"][area_label][:-1]
 
@@ -484,25 +485,21 @@ def _change_view(
         _show_map(make_change_map(place_change, _is_dark()), key="change_map")
 
     with tab_trend:
-        n_today = snapshot_now_all.count
         _trend(per_year, year, n_today, noun)
 
     # ---- Per area: where places were lost or gained --------------------------------
     with tab_area:
-        losers = change.sort_values("net").head(1)
-        winners = change.sort_values("net", ascending=False).head(1)
-        if len(losers) and losers["net"].iloc[0] < 0:
-            text = f"<b>Biggest loss:</b> {losers[key].iloc[0]} ({losers['net'].iloc[0]:+d})"
-            if winners["net"].iloc[0] > 0:
-                text += (
-                    f" &nbsp;·&nbsp; <b>Biggest gain:</b> {winners[key].iloc[0]}"
-                    f" ({winners['net'].iloc[0]:+d})"
-                )
+        if result.biggest_loss is not None:
+            area, net = result.biggest_loss
+            text = f"<b>Biggest loss:</b> {area} ({net:+d})"
+            if result.biggest_gain is not None:
+                area, net = result.biggest_gain
+                text += f" &nbsp;·&nbsp; <b>Biggest gain:</b> {area} ({net:+d})"
             _note(text)
-        _show_map(make_net_change_map(change, key, year, noun, _is_dark()), key="net_change_map")
+        _show_map(make_net_change_map(per_area, key, year, noun, _is_dark()), key="net_change_map")
 
         table = (
-            pd.DataFrame(change.drop(columns="geometry"))
+            pd.DataFrame(per_area.drop(columns="geometry"))
             .loc[lambda d: (d["then"] > 0) | (d["now"] > 0)]
             .sort_values("net")
         )
@@ -550,7 +547,7 @@ def _change_view(
         f"Change of {noun.lower()} per area since {year}; in total {n_then} then, "
         f"{n_now} today, {n_gone} gone, {n_new} new",
         key,
-        pts_now,
+        result.now.places,
         table[[key, "then", "now", "gone", "new", "net"]],
         quality,
     )

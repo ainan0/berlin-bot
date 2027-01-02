@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from berlin_bot.geo_analysis.domain.area_counts import count_per_area
 from berlin_bot.geo_analysis.domain.place_snapshot import PlaceSnapshot
 
 
@@ -37,14 +38,23 @@ class PlaceChange:
             ("new", self.new),
             ("still there", self.still_there),
         ]:
-            area_keys = places[key].dropna().astype(areas[key].dtype)
-            counts = area_keys.value_counts().rename(column)
-            out = out.merge(counts, left_on=key, right_index=True, how="left")
-            out[column] = out[column].fillna(0).astype(int)
+            out[column] = count_per_area(places, areas, key)["count"].to_numpy()
         out["then"] = out["gone"] + out["still there"]
         out["now"] = out["new"] + out["still there"]
         out["net"] = out["now"] - out["then"]
         return out
+
+
+def biggest_loss(per_area: pd.DataFrame, key: str) -> tuple[str, int] | None:
+    """Area with the lowest net change, or None when no area lost places"""
+    area = per_area.sort_values("net").iloc[0]
+    return (str(area[key]), int(area["net"])) if area["net"] < 0 else None
+
+
+def biggest_gain(per_area: pd.DataFrame, key: str) -> tuple[str, int] | None:
+    """Area with the highest net change, or None when no area gained places"""
+    area = per_area.sort_values("net", ascending=False).iloc[0]
+    return (str(area[key]), int(area["net"])) if area["net"] > 0 else None
 
 
 def _osm_id_list(places: pd.DataFrame) -> list[tuple[str, int]]:
