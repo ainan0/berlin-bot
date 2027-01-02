@@ -37,5 +37,11 @@ class CachedPlaceRepository:
     def counts_per_year(self, place_type: PlaceType) -> pd.Series:
         return _counts_per_year(self._repository, place_type)
 
+    def has_data(self, place_type: PlaceType) -> bool:
+        return self._repository.has_data(place_type)
+
+    def download_date(self, place_type: PlaceType) -> str | None:
+        return self._repository.download_date(place_type)
+
     def count_near_duplicates(self, snapshot: PlaceSnapshot, distance_m: float) -> int:
         return self._repository.count_near_duplicates(snapshot, distance_m)

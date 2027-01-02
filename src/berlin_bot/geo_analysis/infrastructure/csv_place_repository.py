@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import geopandas as gpd
@@ -12,9 +13,12 @@ from berlin_bot.geo_analysis.infrastructure.spatial_join import assign_area
 class CsvPlaceRepository:
     """Reads places and areas from the csv files in data_dir (written by download_osm)"""
 
-    def __init__(self, data_dir: Path, postal_code_file: str, district_file: str, crs: str):
+    def __init__(
+        self, data_dir: Path, postal_code_file: str, district_file: str, info_file: str, crs: str
+    ):
         self.data_dir = data_dir
         self.area_files = {"PLZ": postal_code_file, "Bezirk": district_file}
+        self.info_file = info_file
         self.crs = crs
 
     def areas(self, key: str) -> gpd.GeoDataFrame:
@@ -37,6 +41,16 @@ class CsvPlaceRepository:
     def counts_per_year(self, place_type: PlaceType) -> pd.Series:
         history = pd.read_csv(self.data_dir / self._history_file(place_type), sep=";")
         return history.groupby("year").size()
+
+    def has_data(self, place_type: PlaceType) -> bool:
+        files = [place_type.file, place_type.history_file]
+        return all((self.data_dir / file).exists() for file in files if file is not None)
+
+    def download_date(self, place_type: PlaceType) -> str | None:
+        path = self.data_dir / self.info_file
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8")).get(place_type.label)
 
     def count_near_duplicates(self, snapshot: PlaceSnapshot, distance_m: float) -> int:
         return count_near_duplicates(gpd.GeoDataFrame(snapshot.places), distance_m)

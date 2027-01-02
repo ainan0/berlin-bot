@@ -2,6 +2,8 @@ import ast
 import sys
 from pathlib import Path
 
+import pytest
+
 ALLOWED_IN_DOMAIN = {*sys.stdlib_module_names, "pandas", "numpy"}
 
 
@@ -33,4 +35,19 @@ def test_domain_imports_no_frameworks_and_no_other_layers():
     ]
 
     assert domain_files
+    assert forbidden == []
+
+
+@pytest.mark.parametrize("folder", ["*/application", "ui"])
+def test_only_the_composition_root_imports_infrastructure(folder: str):
+    files = list(Path("src/berlin_bot").glob(f"{folder}/*.py"))
+
+    forbidden = [
+        f"{file}: {module}"
+        for file in files
+        for module in imported_modules(file)
+        if ".infrastructure" in module
+    ]
+
+    assert files
     assert forbidden == []

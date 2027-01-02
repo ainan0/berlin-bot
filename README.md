@@ -103,17 +103,13 @@ berlin-bot/
 │   ├── launcher.py          Starts Streamlit for uv run berlin-bot
 │   ├── config.py            Application configuration
 │   ├── data_acquisition/    Download of the OSM data
-│   ├── geo_analysis/        Snapshots, changes and areas
-│   │   └── domain/          Domain logic and filters
-│   ├── visualization/       Maps and views (being moved here from core/)
+│   ├── geo_analysis/        Snapshots, changes, areas and data quality
+│   ├── visualization/       Maps and charts
 │   ├── assistant/           Chatbot (being moved here from core/)
+│   ├── ui/                  Streamlit page and views
 │   └── core/
-│       ├── methods.py       Streamlit views and maps
 │       └── chat.py          AI chatbot integration
-├── tests/                   Unit tests
-│   └── geo_analysis/
-│       └── domain/
-│           └── test_filters.py
+├── tests/                   Unit tests, same folders as src/berlin_bot/
 ├── AGENTS.md                Rules for structure and tests
 ├── .env.example             API key template
 ├── pyproject.toml           Project configuration

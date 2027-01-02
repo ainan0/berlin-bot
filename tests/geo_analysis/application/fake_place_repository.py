@@ -40,5 +40,11 @@ class FakePlaceRepository:
     def counts_per_year(self, place_type: PlaceType) -> pd.Series:
         return pd.Series({2018: 3})
 
+    def has_data(self, place_type: PlaceType) -> bool:
+        return True
+
+    def download_date(self, place_type: PlaceType) -> str | None:
+        return None
+
     def count_near_duplicates(self, snapshot: PlaceSnapshot, distance_m: float) -> int:
         return 0
